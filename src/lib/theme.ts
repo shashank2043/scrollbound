@@ -19,7 +19,7 @@ export const PRESET_THEMES: Record<string, PresetTheme> = {
   dark: {
     id: 'dark',
     name: 'Dark',
-    bg: '#121214',
+    bg: '#000000',
     text: '#e2e8f0',
     accent: '#60a5fa',
   },

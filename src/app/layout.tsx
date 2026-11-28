@@ -63,7 +63,7 @@ export default function RootLayout({
                   }
                   var themes = {
                     light: { bg: '#fbfbfb', text: '#1e293b', accent: '#2563eb' },
-                    dark: { bg: '#121214', text: '#e2e8f0', accent: '#60a5fa' },
+                    dark: { bg: '#000000', text: '#e2e8f0', accent: '#60a5fa' },
                     sepia: { bg: '#fbf0d9', text: '#433422', accent: '#b45309' }
                   };
                   var theme = themes[themeId] || themes.light;

@@ -34,6 +34,7 @@ import { PATCH as publicBookPatch } from '../src/app/api/books/[bookId]/public/r
 import { GET as adminStatsGet } from '../src/app/api/admin/stats/route';
 import { isAdmin, ADMIN_EMAIL } from '../src/lib/admin';
 import { prisma } from '../src/lib/prisma';
+import { PRESET_THEMES, calculateContrastRatio } from '../src/lib/theme';
 
 // Node.js test runner
 let totalTests = 0;
@@ -336,6 +337,13 @@ export async function runBackendUnitTests() {
     });
     const res = await adminStatsGet(req);
     assertEquals(res.status, 401);
+  });
+
+  console.log('\n▶ Suite 7: Theme & Display Power Optimization');
+  await test('Dark preset background is pure black (#000000) for AMOLED power savings and passes WCAG AAA', () => {
+    assertEquals(PRESET_THEMES.dark.bg, '#000000', 'Preset dark theme background must be pure black #000000');
+    const contrastRatio = calculateContrastRatio(PRESET_THEMES.dark.text, PRESET_THEMES.dark.bg);
+    assert(contrastRatio >= 7.0, `Contrast ratio (${contrastRatio.toFixed(2)}) must satisfy WCAG AAA (>= 7.0)`);
   });
 
   console.log('\n======================================================');
