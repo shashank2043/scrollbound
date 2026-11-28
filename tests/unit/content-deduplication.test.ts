@@ -1,8 +1,8 @@
-import { test, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { computeBlocksContentHashSync } from '../src/lib/contentHash';
-import { POST as checkDuplicatePost } from '../src/app/api/books/check-duplicate/route';
-import { prisma } from '../src/lib/prisma';
+import { computeBlocksContentHashSync } from '../../src/lib/contentHash';
+import { POST as checkDuplicatePost } from '../../src/app/api/books/check-duplicate/route';
+import { prisma } from '../../src/lib/prisma';
 
 describe('Novel Deduplication Engine & Split-Point Independence', () => {
   it('generates deterministic identical SHA-256 hash for identical text blocks', () => {
@@ -147,7 +147,6 @@ describe('Novel Deduplication Engine & Split-Point Independence', () => {
         body: JSON.stringify({ contentHash: 'abc123hash' }),
       });
 
-      // Simulating user session
       const res2 = await checkDuplicatePost(req2);
       assert.strictEqual(res2.status, 200);
       const data2 = await res2.json();

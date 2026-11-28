@@ -6,8 +6,8 @@ import {
   sliceBlocksForChapters,
   splitBlockIntoTwo,
   ChapterSuggestion,
-} from '../src/lib/chapterDetector';
-import { Block, PdfOutlineItem } from '../src/lib/types';
+} from '../../src/lib/chapterDetector';
+import { Block, PdfOutlineItem } from '../../src/lib/types';
 
 describe('Chapter Detection Engine', () => {
   const sampleBlocks: Block[] = [
@@ -52,7 +52,6 @@ describe('Chapter Detection Engine', () => {
   it('detects chapters using user-specified keyword pattern like "Chapter 1408"', () => {
     const suggestions = detectChapters(sampleBlocks, { keyword: 'Chapter 1408' });
 
-    // With "Chapter 1408" specified, it matches "Chapter" pattern prefix or specific text
     assert.ok(suggestions.length >= 3);
     const hasFarRealm = suggestions.some((s) => s.title.includes('Chapter 1408'));
     assert.strictEqual(hasFarRealm, true);
@@ -81,9 +80,8 @@ describe('Chapter Detection Engine', () => {
     const sliced = sliceBlocksForChapters(sampleBlocks, suggestions);
 
     assert.strictEqual(sliced.length, 5);
-    // Chapter 1 (sliced[1]) has 3 blocks: id 2, 3, 4 from sampleBlocks
     assert.strictEqual(sliced[1].blocks.length, 3);
-    assert.strictEqual(sliced[1].blocks[0].id, 0); // normalized to 0
+    assert.strictEqual(sliced[1].blocks[0].id, 0);
     assert.strictEqual(sliced[1].blocks[0].text, 'Chapter 1: The Awakening');
     assert.strictEqual(sliced[1].blocks[1].id, 1);
     assert.strictEqual(sliced[1].blocks[2].id, 2);
@@ -103,10 +101,8 @@ describe('Chapter Detection Engine', () => {
   });
 
   it('supports visual breakpoint placement at specific content blocks and reorders boundaries', () => {
-    // Start with 1 full novel suggestion
     const initial = detectChapters(sampleBlocks);
     
-    // Simulate user reading content and placing a visual breakpoint at block 4
     const customBreak: ChapterSuggestion = {
       id: 'custom_cut_1',
       title: 'Chapter 1.5: Winter Stars',
@@ -118,7 +114,6 @@ describe('Chapter Detection Engine', () => {
     const updated = recalculateBoundaries([...initial, customBreak], sampleBlocks.length);
     assert.strictEqual(updated.length, initial.length + 1);
 
-    // Verify ordering: Chapter at block 2 now ends at block 4, and custom chapter starts at block 4 and ends at block 5
     const chapBefore = updated.find((s) => s.startBlockIndex === 2);
     const customChap = updated.find((s) => s.startBlockIndex === 4);
     const chapAfter = updated.find((s) => s.startBlockIndex === 5);
@@ -134,7 +129,6 @@ describe('Chapter Detection Engine', () => {
   });
 
   it('splits a single block into two separate blocks when text spans across chapter boundaries', () => {
-    // A block with text from the end of chapter 1 AND the heading/start of chapter 2
     const mixedBlocks: Block[] = [
       { id: 0, type: 'heading', text: 'Chapter 1: The Beginning' },
       { id: 1, type: 'paragraph', text: 'He reached the mountaintop after a long climb.' },
@@ -156,9 +150,6 @@ describe('Chapter Detection Engine', () => {
       },
     ];
 
-    // Divide Block 2 into two parts:
-    // Part A: "And that was the final battle of the era."
-    // Part B: "Chapter 2: The Rising Storm. A dark shadow crept across the valley."
     const partA = 'And that was the final battle of the era.';
     const partB = 'Chapter 2: The Rising Storm. A dark shadow crept across the valley.';
 
@@ -168,29 +159,21 @@ describe('Chapter Detection Engine', () => {
       partA,
       partB,
       initialSuggestions,
-      true, // create chapter breakpoint on Part B
+      true,
       'Chapter 2: The Rising Storm'
     );
 
-    // 1. Blocks count increased from 4 to 5
     assert.strictEqual(result.blocks.length, 5);
-
-    // 2. Part A is at index 2
     assert.strictEqual(result.blocks[2].id, 2);
     assert.strictEqual(result.blocks[2].text, partA);
 
-    // 3. Part B is at index 3 with type 'heading' because it starts with "Chapter..."
     assert.strictEqual(result.blocks[3].id, 3);
     assert.strictEqual(result.blocks[3].type, 'heading');
     assert.strictEqual(result.blocks[3].text, partB);
 
-    // 4. The following block (was index 3) is now index 4
     assert.strictEqual(result.blocks[4].id, 4);
     assert.strictEqual(result.blocks[4].text, 'The villagers fled in terror.');
 
-    // 5. Suggestions now have 2 chapters:
-    // Chapter 1: block 0 to 3
-    // Chapter 2: block 3 to 5
     assert.strictEqual(result.suggestions.length, 2);
     assert.strictEqual(result.suggestions[0].startBlockIndex, 0);
     assert.strictEqual(result.suggestions[0].endBlockIndex, 3);
@@ -199,7 +182,6 @@ describe('Chapter Detection Engine', () => {
     assert.strictEqual(result.suggestions[1].startBlockIndex, 3);
     assert.strictEqual(result.suggestions[1].endBlockIndex, 5);
 
-    // 6. Test rejection of empty parts
     assert.throws(() => {
       splitBlockIntoTwo(mixedBlocks, 2, '', 'Part B', initialSuggestions);
     }, /Both split parts must contain non-empty text/);
@@ -224,7 +206,7 @@ describe('Chapter Detection Engine', () => {
 
     const suggestions = detectChapters(blocksWithPages, { pdfOutline: outline });
 
-    assert.strictEqual(suggestions.length, 4); // Prologue/Front Matter + Chapter One + So Be It + Chapter Two
+    assert.strictEqual(suggestions.length, 4);
     assert.strictEqual(suggestions[0].title, 'Prologue / Front Matter');
     assert.strictEqual(suggestions[0].startBlockIndex, 0);
     assert.strictEqual(suggestions[0].endBlockIndex, 2);

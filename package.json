@@ -4,13 +4,15 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && tsx tests/integration.test.ts && tsx tests/e2eDatabase.integration.test.ts && next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/backend.unit.test.ts && tsx tests/chapterDetector.unit.test.ts && tsx tests/novelProgress.unit.test.ts && tsx tests/novelDeduplication.unit.test.ts",
-    "test:unit": "tsx tests/backend.unit.test.ts && tsx tests/chapterDetector.unit.test.ts && tsx tests/novelProgress.unit.test.ts && tsx tests/novelDeduplication.unit.test.ts",
-    "test:integration": "tsx tests/integration.test.ts && tsx tests/e2eDatabase.integration.test.ts",
+    "test": "pnpm test:unit",
+    "test:unit": "tsx --test tests/unit/auth-security.test.ts tests/unit/chapter-detector.test.ts tests/unit/content-deduplication.test.ts tests/unit/novel-progress.test.ts tests/unit/reader-chunking.test.ts tests/unit/sync-engine.test.ts tests/unit/theme-contrast.test.ts",
+    "test:integration": "playwright test",
+    "test:e2e": "playwright test tests/e2e",
+    "test:api": "playwright test tests/api",
     "postinstall": "prisma generate",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
@@ -29,6 +31,7 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/bcryptjs": "^3.0.0",
     "@types/node": "^20",

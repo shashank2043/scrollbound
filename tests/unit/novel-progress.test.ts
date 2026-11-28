@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { calculateNovelProgress } from '../src/lib/db';
-import { Book, Progress } from '../src/lib/types';
+import { calculateNovelProgress } from '../../src/lib/db';
+import { Book, Progress } from '../../src/lib/types';
 
 describe('Novel Progress & Chapter Navigation Math', () => {
   const parentNovel: Book = {
@@ -128,7 +128,6 @@ describe('Novel Progress & Chapter Navigation Math', () => {
   });
 
   it('correctly maps existing novel reading progress to the corresponding chapter when split', () => {
-    // If a user previously read block 150 of an uploaded continuous book
     const previousGlobalBlock = 150;
     const chapters = [chapter1, chapter2, chapter3];
 
@@ -146,6 +145,6 @@ describe('Novel Progress & Chapter Navigation Math', () => {
     }
 
     assert.strictEqual(targetChapter.id, 'chap_100_2');
-    assert.strictEqual(relativeBlock, 50); // Block 150 is block 50 in chapter 2
+    assert.strictEqual(relativeBlock, 50);
   });
 });
