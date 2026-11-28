@@ -1,32 +1,26 @@
 name: Playwright Integration Tests
 
 on:
-  # Triggers automatically whenever Vercel finishes deploying a Preview deployment
-  deployment_status:
+  # Runs on Pull Requests against main to test new features/fixes before merging
+  pull_request:
+    branches: [main]
   # Allows manual triggers from GitHub Actions UI with custom target URL
   workflow_dispatch:
     inputs:
       target_url:
-        description: 'Target Deployment URL to test (leave blank to use TEST_BASE_URL secret or local)'
+        description: 'Target Deployment URL to test (leave blank to use Vercel preview or local)'
         required: false
         type: string
-  # Runs on Pull Requests to test PR changes
-  pull_request:
-    branches: [main]
 
 jobs:
   integration-tests:
     name: Playwright Integration & E2E Tests
-    # Only run on successful preview deployments (to prevent testing before build completes), PRs, or manual triggers
-    if: >
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success')
     runs-on: ubuntu-latest
 
     permissions:
       contents: read
       deployments: read
+      pull-requests: read
 
     steps:
       - name: Checkout Code
@@ -50,18 +44,28 @@ jobs:
       - name: Install Playwright Browsers
         run: pnpm exec playwright install --with-deps chromium
 
+      # On Pull Requests, pause and wait for Vercel's preview deployment to finish building
+      - name: Await Vercel Preview Deployment
+        if: github.event_name == 'pull_request'
+        uses: patrik-kuehl/action-wait-for-vercel@v1
+        id: await-vercel
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          max_timeout: 300
+          check_interval: 10
+
       - name: Determine Target Base URL
         id: determine-url
         run: |
-          if [ "${{ github.event_name }}" = "deployment_status" ]; then
-            echo "URL=${{ github.event.deployment_status.target_url }}" >> "$GITHUB_OUTPUT"
-            echo "Testing Vercel Preview URL: ${{ github.event.deployment_status.target_url }}"
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ steps.await-vercel.outputs.url }}" ]; then
+            echo "URL=${{ steps.await-vercel.outputs.url }}" >> "$GITHUB_OUTPUT"
+            echo "Testing Vercel Preview Deployment: ${{ steps.await-vercel.outputs.url }}"
           elif [ -n "${{ inputs.target_url }}" ]; then
             echo "URL=${{ inputs.target_url }}" >> "$GITHUB_OUTPUT"
             echo "Testing User-Specified URL: ${{ inputs.target_url }}"
           elif [ -n "${{ secrets.TEST_BASE_URL }}" ]; then
             echo "URL=${{ secrets.TEST_BASE_URL }}" >> "$GITHUB_OUTPUT"
-            echo "Testing Secret TEST_BASE_URL"
+            echo "Testing Secret TEST_BASE_URL: ${{ secrets.TEST_BASE_URL }}"
           else
             echo "URL=" >> "$GITHUB_OUTPUT"
             echo "No external URL supplied; Playwright will spin up local dev server"
