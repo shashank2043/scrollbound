@@ -9,15 +9,16 @@ test.describe('Reader Appearance & Theme Settings', () => {
     await openSidebarBtn.click();
 
     const sidebar = page.getByRole('complementary', { name: 'Sidebar Navigation Menu' });
-    const settingsBtn = sidebar.getByRole('button', { name: /settings/i });
+    const settingsBtn = sidebar.getByRole('button', { name: /appearance & themes/i });
+    await expect(settingsBtn).toBeVisible();
     await settingsBtn.click();
 
-    // Verify Settings Modal opens
-    const modalHeading = page.getByRole('heading', { name: /Settings/i });
+    // Verify Appearance & Typography Settings Modal opens
+    const modalHeading = page.getByRole('heading', { name: /Appearance & Typography/i });
     await expect(modalHeading).toBeVisible();
 
     // Verify Dark Theme option is available
-    const darkThemeBtn = page.getByRole('button', { name: /Dark/i });
+    const darkThemeBtn = page.getByRole('button', { name: /Dark/i }).first();
     await expect(darkThemeBtn).toBeVisible();
 
     // Verify background color is pure black (#000000 / rgb(0, 0, 0)) for AMOLED

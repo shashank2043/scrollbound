@@ -14,7 +14,7 @@ test.describe('Library Navigation & Sidebar Menu', () => {
     // Verify links within sidebar
     await expect(sidebar.getByRole('button', { name: /my library/i })).toBeVisible();
     await expect(sidebar.getByRole('button', { name: /public library/i })).toBeVisible();
-    await expect(sidebar.getByRole('button', { name: /settings/i })).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: /appearance & themes/i })).toBeVisible();
 
     // Press Escape to close sidebar
     await page.keyboard.press('Escape');
@@ -24,9 +24,10 @@ test.describe('Library Navigation & Sidebar Menu', () => {
   test('user can switch between My Library and Public Library tabs', async ({ page }) => {
     await page.goto('/');
 
-    // Center header buttons for tabs
-    const myLibraryBtn = page.getByRole('button', { name: 'My Library' });
-    const publicLibraryBtn = page.getByRole('button', { name: 'Public Library' });
+    // Header buttons for tabs
+    const header = page.getByRole('banner');
+    const myLibraryBtn = header.getByRole('button', { name: 'My Library' });
+    const publicLibraryBtn = header.getByRole('button', { name: 'Public Library' });
 
     await expect(myLibraryBtn).toBeVisible();
     await expect(publicLibraryBtn).toBeVisible();

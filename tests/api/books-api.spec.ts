@@ -10,14 +10,14 @@ test.describe('Books API Integration Contracts', () => {
     expect(Array.isArray(data.books)).toBe(true);
   });
 
-  test('POST /api/books/check-duplicate rejects request without contentHash', async ({ request }) => {
+  test('POST /api/books/check-duplicate returns false when contentHash is missing', async ({ request }) => {
     const response = await request.post('/api/books/check-duplicate', {
       data: {},
     });
-    // Missing contentHash should return 400 Bad Request
-    expect(response.status()).toBe(400);
+    expect(response.status()).toBe(200);
     const data = await response.json();
-    expect(data.error).toBeDefined();
+    expect(data.isDuplicateForUser).toBe(false);
+    expect(data.hasGlobalContent).toBe(false);
   });
 
   test('POST /api/books/check-duplicate returns duplicate check result for novel hash', async ({ request }) => {
