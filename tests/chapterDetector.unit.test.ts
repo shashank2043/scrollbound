@@ -4,6 +4,7 @@ import {
   detectChapters,
   recalculateBoundaries,
   sliceBlocksForChapters,
+  splitBlockIntoTwo,
   ChapterSuggestion,
 } from '../src/lib/chapterDetector';
 import { Block } from '../src/lib/types';
@@ -130,5 +131,77 @@ describe('Chapter Detection Engine', () => {
     assert.strictEqual(customChap!.startBlockIndex, 4);
     assert.strictEqual(customChap!.endBlockIndex, 5);
     assert.strictEqual(chapAfter!.startBlockIndex, 5);
+  });
+
+  it('splits a single block into two separate blocks when text spans across chapter boundaries', () => {
+    // A block with text from the end of chapter 1 AND the heading/start of chapter 2
+    const mixedBlocks: Block[] = [
+      { id: 0, type: 'heading', text: 'Chapter 1: The Beginning' },
+      { id: 1, type: 'paragraph', text: 'He reached the mountaintop after a long climb.' },
+      {
+        id: 2,
+        type: 'paragraph',
+        text: 'And that was the final battle of the era. Chapter 2: The Rising Storm. A dark shadow crept across the valley.',
+      },
+      { id: 3, type: 'paragraph', text: 'The villagers fled in terror.' },
+    ];
+
+    const initialSuggestions: ChapterSuggestion[] = [
+      {
+        id: 'chap_1',
+        title: 'Chapter 1: The Beginning',
+        startBlockIndex: 0,
+        endBlockIndex: mixedBlocks.length,
+        previewSnippet: 'Chapter 1',
+      },
+    ];
+
+    // Divide Block 2 into two parts:
+    // Part A: "And that was the final battle of the era."
+    // Part B: "Chapter 2: The Rising Storm. A dark shadow crept across the valley."
+    const partA = 'And that was the final battle of the era.';
+    const partB = 'Chapter 2: The Rising Storm. A dark shadow crept across the valley.';
+
+    const result = splitBlockIntoTwo(
+      mixedBlocks,
+      2,
+      partA,
+      partB,
+      initialSuggestions,
+      true, // create chapter breakpoint on Part B
+      'Chapter 2: The Rising Storm'
+    );
+
+    // 1. Blocks count increased from 4 to 5
+    assert.strictEqual(result.blocks.length, 5);
+
+    // 2. Part A is at index 2
+    assert.strictEqual(result.blocks[2].id, 2);
+    assert.strictEqual(result.blocks[2].text, partA);
+
+    // 3. Part B is at index 3 with type 'heading' because it starts with "Chapter..."
+    assert.strictEqual(result.blocks[3].id, 3);
+    assert.strictEqual(result.blocks[3].type, 'heading');
+    assert.strictEqual(result.blocks[3].text, partB);
+
+    // 4. The following block (was index 3) is now index 4
+    assert.strictEqual(result.blocks[4].id, 4);
+    assert.strictEqual(result.blocks[4].text, 'The villagers fled in terror.');
+
+    // 5. Suggestions now have 2 chapters:
+    // Chapter 1: block 0 to 3
+    // Chapter 2: block 3 to 5
+    assert.strictEqual(result.suggestions.length, 2);
+    assert.strictEqual(result.suggestions[0].startBlockIndex, 0);
+    assert.strictEqual(result.suggestions[0].endBlockIndex, 3);
+
+    assert.strictEqual(result.suggestions[1].title, 'Chapter 2: The Rising Storm');
+    assert.strictEqual(result.suggestions[1].startBlockIndex, 3);
+    assert.strictEqual(result.suggestions[1].endBlockIndex, 5);
+
+    // 6. Test rejection of empty parts
+    assert.throws(() => {
+      splitBlockIntoTwo(mixedBlocks, 2, '', 'Part B', initialSuggestions);
+    }, /Both split parts must contain non-empty text/);
   });
 });

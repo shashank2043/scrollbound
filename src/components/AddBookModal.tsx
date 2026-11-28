@@ -93,8 +93,9 @@ export function AddBookModal({
     }
   };
 
-  const handleConfirmSingle = async () => {
-    if (!extractedBlocks || !title.trim()) return;
+  const handleConfirmSingle = async (updatedBlocks?: Block[]) => {
+    const blocksToUse = updatedBlocks || extractedBlocks;
+    if (!blocksToUse || !title.trim()) return;
 
     setIsProcessing(true);
     setSavingMessage('Saving single continuous novel...');
@@ -102,14 +103,14 @@ export function AddBookModal({
 
     try {
       const bookId = 'book_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
-      const chunks = createChunksFromBlocks(bookId, extractedBlocks);
+      const chunks = createChunksFromBlocks(bookId, blocksToUse);
 
       const newBook: Book = {
         id: bookId,
         title: title.trim(),
         createdAt: Date.now(),
         updatedAt: Date.now(),
-        blockCount: extractedBlocks.length,
+        blockCount: blocksToUse.length,
         chunkCount: chunks.length,
         isPublic: userIsAdmin && isPublishPublic,
       };
@@ -125,15 +126,19 @@ export function AddBookModal({
     }
   };
 
-  const handleConfirmSplit = async (finalSuggestions: ChapterSuggestion[]) => {
-    if (!extractedBlocks || !title.trim()) return;
+  const handleConfirmSplit = async (
+    finalSuggestions: ChapterSuggestion[],
+    updatedBlocks?: Block[]
+  ) => {
+    const blocksToUse = updatedBlocks || extractedBlocks;
+    if (!blocksToUse || !title.trim()) return;
 
     setIsProcessing(true);
     setSavingMessage(`Saving novel and ${finalSuggestions.length} chapters...`);
     setError(null);
 
     try {
-      const sliced = sliceBlocksForChapters(extractedBlocks, finalSuggestions);
+      const sliced = sliceBlocksForChapters(blocksToUse, finalSuggestions);
       const chapterInputs = sliced.map((s) => ({
         title: s.chapter.title,
         blocks: s.blocks,

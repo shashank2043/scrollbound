@@ -68,14 +68,18 @@ export function SplitBookModal({
 
   if (!isOpen || !book) return null;
 
-  const handleConfirmSplit = async (finalSuggestions: ChapterSuggestion[]) => {
-    if (!blocks || !book) return;
+  const handleConfirmSplit = async (
+    finalSuggestions: ChapterSuggestion[],
+    updatedBlocks?: Block[]
+  ) => {
+    const blocksToUse = updatedBlocks || blocks;
+    if (!blocksToUse || !book) return;
 
     setIsSaving(true);
     setError(null);
 
     try {
-      await splitExistingBook(book, blocks, finalSuggestions);
+      await splitExistingBook(book, blocksToUse, finalSuggestions);
       onChaptersSplit();
       onClose();
     } catch (err: unknown) {

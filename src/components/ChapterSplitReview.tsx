@@ -16,24 +16,27 @@ import {
   RotateCcw,
   Sliders,
   ArrowRight,
+  SeparatorHorizontal,
+  Zap,
 } from 'lucide-react';
 import { Block } from '../lib/types';
 import {
   ChapterSuggestion,
   detectChapters,
   recalculateBoundaries,
+  splitBlockIntoTwo,
 } from '../lib/chapterDetector';
 
 interface ChapterSplitReviewProps {
   blocks: Block[];
   initialSuggestions: ChapterSuggestion[];
-  onConfirmSingle: () => void;
-  onConfirmSplit: (suggestions: ChapterSuggestion[]) => void;
+  onConfirmSingle: (blocks: Block[]) => void;
+  onConfirmSplit: (suggestions: ChapterSuggestion[], blocks: Block[]) => void;
   onBack: () => void;
 }
 
 export function ChapterSplitReview({
-  blocks,
+  blocks: initialBlocks,
   initialSuggestions,
   onConfirmSingle,
   onConfirmSplit,
@@ -42,6 +45,7 @@ export function ChapterSplitReview({
   const [splitMode, setSplitMode] = useState<'single' | 'split'>('split');
   const [viewTab, setViewTab] = useState<'visual' | 'outline'>('visual');
   const [rescanKeyword, setRescanKeyword] = useState('');
+  const [blocks, setBlocks] = useState<Block[]>(initialBlocks);
   const [suggestions, setSuggestions] = useState<ChapterSuggestion[]>(initialSuggestions);
 
   // Content viewer navigation state
@@ -52,9 +56,17 @@ export function ChapterSplitReview({
   const [activeMatchIndex, setActiveMatchIndex] = useState<number>(-1);
   const [targetedBlockId, setTargetedBlockId] = useState<number | null>(null);
 
-  // Quick split confirmation popover state
+  // Quick split confirmation popover state (for splitting a CHAPTER before a block)
   const [pendingSplitBlock, setPendingSplitBlock] = useState<number | null>(null);
   const [customSplitTitle, setCustomSplitTitle] = useState('');
+
+  // Divide BLOCK into two state (splitting text inside a single block)
+  const [blockToDivide, setBlockToDivide] = useState<number | null>(null);
+  const [dividePartA, setDividePartA] = useState<string>('');
+  const [dividePartB, setDividePartB] = useState<string>('');
+  const [divideSetBreakpoint, setDivideSetBreakpoint] = useState<boolean>(true);
+  const [divideCustomTitle, setDivideCustomTitle] = useState<string>('');
+  const [divideError, setDivideError] = useState<string | null>(null);
 
   // Manual fallback block number entry
   const [manualBlockNumber, setManualBlockNumber] = useState<number>(0);
@@ -153,7 +165,7 @@ export function ChapterSplitReview({
     setSuggestions(recalculateBoundaries(filtered, blocks.length));
   };
 
-  // Open inline split prompt for a block
+  // Open inline split prompt for a block (chapter boundary)
   const handleInitiateSplitAtBlock = (blockIndex: number) => {
     const block = blocks[blockIndex];
     if (!block) return;
@@ -172,7 +184,7 @@ export function ChapterSplitReview({
     setCustomSplitTitle(defaultTitle);
   };
 
-  // Confirm adding breakpoint
+  // Confirm adding chapter breakpoint
   const handleConfirmSplitAtBlock = () => {
     if (pendingSplitBlock === null) return;
     const cut = pendingSplitBlock;
@@ -194,6 +206,98 @@ export function ChapterSplitReview({
     const combined = [...suggestions, newSuggestion];
     setSuggestions(recalculateBoundaries(combined, blocks.length));
     setPendingSplitBlock(null);
+  };
+
+  // Open block divide editor (splitting a block into two separate blocks)
+  const handleInitiateDivideBlock = (blockIndex: number) => {
+    const block = blocks[blockIndex];
+    if (!block) return;
+
+    setDivideError(null);
+    setBlockToDivide(blockIndex);
+    setPendingSplitBlock(null);
+
+    const fullText = block.text;
+
+    // Look for embedded chapter keywords inside the paragraph
+    const keywordMatch = fullText.match(
+      /(?:\.\s+|\n+|(?:^|\s))((?:chapter|ch\.?|epilogue|prologue|act|volume|part|section)\b[^\n\r]*)/i
+    );
+
+    if (keywordMatch && keywordMatch.index !== undefined && keywordMatch.index > 0) {
+      const matchStart = keywordMatch.index + (keywordMatch[0].length - keywordMatch[1].length);
+      const part1 = fullText.slice(0, matchStart).trim();
+      const part2 = fullText.slice(matchStart).trim();
+      setDividePartA(part1);
+      setDividePartB(part2);
+      setDivideSetBreakpoint(true);
+      const rawTitle = keywordMatch[1].trim();
+      setDivideCustomTitle(
+        rawTitle.length > 70 ? rawTitle.slice(0, 67) + '...' : rawTitle
+      );
+    } else {
+      // Default: split at middle or keep full text in partA
+      const halfLen = Math.floor(fullText.length / 2);
+      const spaceNearHalf = fullText.indexOf(' ', halfLen);
+      if (spaceNearHalf !== -1 && spaceNearHalf < fullText.length - 10) {
+        setDividePartA(fullText.slice(0, spaceNearHalf).trim());
+        setDividePartB(fullText.slice(spaceNearHalf + 1).trim());
+      } else {
+        setDividePartA(fullText);
+        setDividePartB('');
+      }
+      setDivideSetBreakpoint(true);
+      setDivideCustomTitle(`Chapter ${suggestions.length + 1}`);
+    }
+  };
+
+  // Confirm dividing block into two
+  const handleConfirmDivideBlock = () => {
+    if (blockToDivide === null) return;
+    if (!dividePartA.trim() || !dividePartB.trim()) {
+      setDivideError('Both Part 1 and Part 2 must contain text.');
+      return;
+    }
+
+    try {
+      const result = splitBlockIntoTwo(
+        blocks,
+        blockToDivide,
+        dividePartA,
+        dividePartB,
+        suggestions,
+        divideSetBreakpoint,
+        divideCustomTitle
+      );
+
+      setBlocks(result.blocks);
+      setSuggestions(result.suggestions);
+      setBlockToDivide(null);
+      setDivideError(null);
+      jumpToBlock(result.newBlockIndex);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setDivideError(msg);
+    }
+  };
+
+  // Quick auto-split helper inside block divide editor
+  const handleAutoDetectSplitPoint = (fullText: string) => {
+    const keywordMatch = fullText.match(
+      /(?:\.\s+|\n+|(?:^|\s))((?:chapter|ch\.?|epilogue|prologue|act|volume|part|section)\b[^\n\r]*)/i
+    );
+
+    if (keywordMatch && keywordMatch.index !== undefined && keywordMatch.index > 0) {
+      const matchStart = keywordMatch.index + (keywordMatch[0].length - keywordMatch[1].length);
+      setDividePartA(fullText.slice(0, matchStart).trim());
+      setDividePartB(fullText.slice(matchStart).trim());
+      setDivideSetBreakpoint(true);
+      const rawTitle = keywordMatch[1].trim();
+      setDivideCustomTitle(
+        rawTitle.length > 70 ? rawTitle.slice(0, 67) + '...' : rawTitle
+      );
+      setDivideError(null);
+    }
   };
 
   // Windowed blocks for fast 60fps rendering
@@ -317,7 +421,7 @@ export function ChapterSplitReview({
                       <button
                         type="button"
                         onClick={handlePrevMatch}
-                        className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10"
+                        className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
                         title="Previous Match"
                       >
                         <ChevronLeft className="w-3.5 h-3.5" />
@@ -325,7 +429,7 @@ export function ChapterSplitReview({
                       <button
                         type="button"
                         onClick={handleNextMatch}
-                        className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10"
+                        className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
                         title="Next Match"
                       >
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -340,7 +444,7 @@ export function ChapterSplitReview({
                     type="button"
                     onClick={() => setWindowStart(Math.max(0, windowStart - WINDOW_SIZE))}
                     disabled={windowStart === 0}
-                    className="p-1.5 rounded-lg border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none transition"
+                    className="p-1.5 rounded-lg border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer"
                     title="Previous Page of Blocks"
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -357,7 +461,7 @@ export function ChapterSplitReview({
                       )
                     }
                     disabled={windowStart + WINDOW_SIZE >= blocks.length}
-                    className="p-1.5 rounded-lg border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none transition"
+                    className="p-1.5 rounded-lg border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer"
                     title="Next Page of Blocks"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -365,16 +469,16 @@ export function ChapterSplitReview({
                 </div>
               </div>
 
-              {/* Instructions Banner */}
+              {/* Instructions Banner with Split Block info */}
               <div className="px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 text-[11px] flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-1.5">
                   <Scissors className="w-3.5 h-3.5 shrink-0" />
                   <span>
-                    Click <strong>&quot;Split Chapter Here&quot;</strong> on any paragraph below to place a breakpoint.
+                    Click <strong>&quot;Split Here&quot;</strong> to set a chapter cut, or <strong>&quot;Divide Block&quot;</strong> to split a block containing text from two chapters.
                   </span>
                 </div>
                 <span className="opacity-75 font-mono text-[10px]">
-                  {suggestions.length} Breakpoints Active
+                  {suggestions.length} Chapters Active
                 </span>
               </div>
 
@@ -388,6 +492,7 @@ export function ChapterSplitReview({
                   const chapterStartingHere = chapterStartsMap.get(absoluteBlockIndex);
                   const isFirstBlock = absoluteBlockIndex === 0;
                   const isTargeted = targetedBlockId === absoluteBlockIndex;
+                  const isDividingThisBlock = blockToDivide === absoluteBlockIndex;
                   const isMatchingSearch =
                     searchQuery.trim().length > 0 &&
                     block.text.toLowerCase().includes(searchQuery.trim().toLowerCase());
@@ -463,9 +568,21 @@ export function ChapterSplitReview({
                           </p>
                         </div>
 
-                        {/* Interactive Split Action Button on the Block */}
-                        {!chapterStartingHere && !isFirstBlock && (
-                          <div className="shrink-0">
+                        {/* Interactive Block Actions */}
+                        <div className="shrink-0 flex items-center gap-1">
+                          {/* Divide Block Into Two Button */}
+                          <button
+                            type="button"
+                            onClick={() => handleInitiateDivideBlock(absoluteBlockIndex)}
+                            className="opacity-40 group-hover:opacity-100 hover:!opacity-100 focus:opacity-100 px-2 py-1 rounded-lg border border-purple-500/30 bg-purple-500/5 hover:bg-purple-600 text-purple-600 hover:text-white dark:text-purple-400 dark:hover:text-white transition flex items-center gap-1 text-[11px] font-medium cursor-pointer shadow-xs"
+                            title="Divide this block into two separate paragraphs"
+                          >
+                            <SeparatorHorizontal className="w-3 h-3" />
+                            <span className="hidden sm:inline">Divide Block</span>
+                          </button>
+
+                          {/* Split Chapter Breakpoint Button */}
+                          {!chapterStartingHere && !isFirstBlock && (
                             <button
                               type="button"
                               onClick={() => handleInitiateSplitAtBlock(absoluteBlockIndex)}
@@ -475,11 +592,110 @@ export function ChapterSplitReview({
                               <Scissors className="w-3 h-3" />
                               <span className="hidden sm:inline">Split Here</span>
                             </button>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
 
-                      {/* Inline Split Confirmation Prompt if user clicked Split Here on this block */}
+                      {/* BLOCK DIVIDE EDITOR (Split text inside block into two) */}
+                      {isDividingThisBlock && (
+                        <div className="my-2.5 p-3.5 rounded-xl border border-purple-500/40 bg-purple-500/5 text-xs space-y-3 animate-fade-in">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-1.5 font-bold text-purple-600 dark:text-purple-400">
+                              <SeparatorHorizontal className="w-4 h-4" />
+                              <span>Divide Block #{absoluteBlockIndex} into Two Blocks</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleAutoDetectSplitPoint(block.text)}
+                              className="px-2 py-1 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400 font-medium text-[11px] flex items-center gap-1 transition cursor-pointer"
+                              title="Auto-detect chapter title inside this block"
+                            >
+                              <Zap className="w-3 h-3" />
+                              <span>Auto-Detect Split</span>
+                            </button>
+                          </div>
+
+                          {divideError && (
+                            <div className="p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-500 text-[11px]">
+                              {divideError}
+                            </div>
+                          )}
+
+                          {/* Two Split Parts Text Areas */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-semibold opacity-75">
+                                Part 1 (End of Current Chapter):
+                              </label>
+                              <textarea
+                                value={dividePartA}
+                                onChange={(e) => setDividePartA(e.target.value)}
+                                rows={4}
+                                className="w-full p-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-black/40 text-xs font-serif leading-relaxed focus:outline-none focus:ring-1 focus:ring-purple-500 resize-y"
+                                placeholder="Text belonging to preceding chapter..."
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-semibold text-purple-600 dark:text-purple-400">
+                                Part 2 (Start of New Block / Chapter):
+                              </label>
+                              <textarea
+                                value={dividePartB}
+                                onChange={(e) => setDividePartB(e.target.value)}
+                                rows={4}
+                                className="w-full p-2 rounded-lg border border-purple-500/30 bg-white dark:bg-black/40 text-xs font-serif leading-relaxed focus:outline-none focus:ring-1 focus:ring-purple-500 resize-y"
+                                placeholder="Text belonging to next chapter..."
+                              />
+                            </div>
+                          </div>
+
+                          {/* Option to create a Chapter Breakpoint on Part 2 */}
+                          <div className="pt-2 border-t border-purple-500/20 flex flex-wrap items-center justify-between gap-2">
+                            <label className="flex items-center gap-2 cursor-pointer select-none text-[11px]">
+                              <input
+                                type="checkbox"
+                                checked={divideSetBreakpoint}
+                                onChange={(e) => setDivideSetBreakpoint(e.target.checked)}
+                                className="w-3.5 h-3.5 rounded text-purple-600 focus:ring-purple-500"
+                              />
+                              <span className="font-medium">
+                                Also set a chapter breakpoint on Part 2 (New Chapter)
+                              </span>
+                            </label>
+
+                            {divideSetBreakpoint && (
+                              <input
+                                type="text"
+                                value={divideCustomTitle}
+                                onChange={(e) => setDivideCustomTitle(e.target.value)}
+                                placeholder="New chapter title..."
+                                className="px-2.5 py-1 rounded-lg border border-purple-500/30 bg-white dark:bg-black/40 text-xs min-w-[180px] focus:outline-none focus:ring-1 focus:ring-purple-500"
+                              />
+                            )}
+                          </div>
+
+                          {/* Confirm / Cancel Buttons */}
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setBlockToDivide(null)}
+                              className="px-3 py-1.5 rounded-lg opacity-60 hover:opacity-100 text-xs cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleConfirmDivideBlock}
+                              className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shadow-xs transition flex items-center gap-1 cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Confirm Block Division</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Inline Chapter Split Confirmation Prompt */}
                       {pendingSplitBlock === absoluteBlockIndex && (
                         <div className="my-2 p-3 rounded-xl border border-blue-500/40 bg-blue-500/10 text-xs space-y-2 animate-fade-in">
                           <div className="flex items-center gap-1.5 font-semibold text-blue-600 dark:text-blue-400">
@@ -536,7 +752,7 @@ export function ChapterSplitReview({
                   <button
                     type="button"
                     onClick={() => setShowManualInput(!showManualInput)}
-                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
                   >
                     <Sliders className="w-3 h-3" />
                     <span>{showManualInput ? 'Hide Manual Entry' : 'Manual Block #'}</span>
@@ -665,9 +881,9 @@ export function ChapterSplitReview({
           type="button"
           onClick={() => {
             if (splitMode === 'single') {
-              onConfirmSingle();
+              onConfirmSingle(blocks);
             } else {
-              onConfirmSplit(suggestions);
+              onConfirmSplit(suggestions, blocks);
             }
           }}
           className="px-5 py-2 text-xs font-semibold rounded-xl text-white shadow transition cursor-pointer"

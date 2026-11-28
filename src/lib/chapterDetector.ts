@@ -205,3 +205,92 @@ export function sliceBlocksForChapters(
     };
   });
 }
+
+export interface SplitBlockResult {
+  blocks: Block[];
+  suggestions: ChapterSuggestion[];
+  newBlockIndex: number;
+}
+
+/**
+ * Splits a single block into two distinct blocks (e.g. when text contains the end of one chapter
+ * and the heading/start of the next chapter).
+ * Re-indexes all block IDs sequentially, shifts subsequent chapter breakpoints by +1,
+ * and optionally creates a chapter breakpoint at the newly created second block.
+ */
+export function splitBlockIntoTwo(
+  blocks: Block[],
+  blockIndex: number,
+  partA: string,
+  partB: string,
+  suggestions: ChapterSuggestion[],
+  setBreakpointOnSecondPart: boolean = true,
+  secondPartTitle?: string
+): SplitBlockResult {
+  if (blockIndex < 0 || blockIndex >= blocks.length) {
+    throw new Error('Invalid block index');
+  }
+
+  const trimmedA = partA.trim();
+  const trimmedB = partB.trim();
+  if (!trimmedA || !trimmedB) {
+    throw new Error('Both split parts must contain non-empty text');
+  }
+
+  const targetBlock = blocks[blockIndex];
+  const isPartBHeading = /^\s*(?:chapter|ch\.?|epilogue|prologue|act|volume|part|section)\b/i.test(trimmedB);
+
+  const blockA: Block = {
+    ...targetBlock,
+    text: trimmedA,
+  };
+
+  const blockB: Block = {
+    id: blockIndex + 1,
+    type: isPartBHeading ? 'heading' : 'paragraph',
+    text: trimmedB,
+  };
+
+  // Build new blocks array with blockA and blockB inserted
+  const newBlocks: Block[] = [
+    ...blocks.slice(0, blockIndex),
+    blockA,
+    blockB,
+    ...blocks.slice(blockIndex + 1),
+  ].map((b, idx) => ({ ...b, id: idx }));
+
+  // Shift existing chapter suggestions that start after blockIndex
+  let updatedSuggestions = suggestions.map((s) => {
+    if (s.startBlockIndex > blockIndex) {
+      return { ...s, startBlockIndex: s.startBlockIndex + 1 };
+    }
+    return s;
+  });
+
+  // If requested, add a new chapter breakpoint on blockB (index blockIndex + 1)
+  if (setBreakpointOnSecondPart) {
+    let title = secondPartTitle?.trim();
+    if (!title) {
+      if (isPartBHeading) {
+        title = trimmedB.length > 70 ? trimmedB.slice(0, 67) + '...' : trimmedB;
+      } else {
+        title = `Chapter ${updatedSuggestions.length + 1}`;
+      }
+    }
+
+    const newSuggestion: ChapterSuggestion = {
+      id: `chap_split_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      title,
+      startBlockIndex: blockIndex + 1,
+      endBlockIndex: newBlocks.length,
+      previewSnippet: trimmedB.slice(0, 100),
+    };
+    updatedSuggestions.push(newSuggestion);
+  }
+
+  return {
+    blocks: newBlocks,
+    suggestions: recalculateBoundaries(updatedSuggestions, newBlocks.length),
+    newBlockIndex: blockIndex + 1,
+  };
+}
