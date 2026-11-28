@@ -30,6 +30,10 @@ export interface Book {
   isPublic?: boolean;
   uploaderEmail?: string;
   uploaderName?: string;
+  contentSourceId?: string | null;
+  startBlockIndex?: number | null;
+  endBlockIndex?: number | null;
+  contentHash?: string | null;
 }
 
 export interface Chunk {

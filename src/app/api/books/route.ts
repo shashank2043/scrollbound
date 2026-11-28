@@ -90,6 +90,10 @@ export async function POST(request: Request) {
       nextBookId,
       prevBookId,
       isPublic,
+      contentSourceId,
+      startBlockIndex,
+      endBlockIndex,
+      contentHash,
     } = body;
 
     // Only designated admin (shashankpulluri1@gmail.com) can publish to Public Library
@@ -104,8 +108,40 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid book payload.' }, { status: 400 });
     }
 
-    // Save in transaction: Book + Chunks (blocks are stored as JSON in chunks. No raw PDF is saved!)
+    // Save in transaction: Book + Chunks or ContentSource deduplication
     const book = await prisma.$transaction(async (tx) => {
+      let resolvedSourceId = contentSourceId || null;
+
+      // Deduplication check: if contentHash is provided but no contentSourceId, check DB
+      if (!resolvedSourceId && contentHash) {
+        const existingSource = await tx.contentSource.findUnique({
+          where: { contentHash },
+        });
+
+        if (existingSource) {
+          resolvedSourceId = existingSource.id;
+        } else if (chunks.length > 0) {
+          // First time this novel has ever been uploaded: create Master ContentSource & ContentChunks
+          const newSource = await tx.contentSource.create({
+            data: {
+              contentHash,
+              title: title.trim(),
+              totalBlocks: blockCount || 0,
+            },
+          });
+          resolvedSourceId = newSource.id;
+
+          await tx.contentChunk.createMany({
+            data: chunks.map((c: { id: string; index: number; blocks: unknown }) => ({
+              id: `${newSource.id}:${c.index}`,
+              contentSourceId: newSource.id,
+              index: c.index,
+              blocks: c.blocks as Prisma.InputJsonValue,
+            })),
+          });
+        }
+      }
+
       const createdBook = await tx.book.create({
         data: {
           id,
@@ -120,10 +156,15 @@ export async function POST(request: Request) {
           nextBookId: nextBookId || null,
           prevBookId: prevBookId || null,
           isPublic: Boolean(isPublic),
+          contentSourceId: resolvedSourceId,
+          startBlockIndex: typeof startBlockIndex === 'number' ? startBlockIndex : null,
+          endBlockIndex: typeof endBlockIndex === 'number' ? endBlockIndex : null,
+          contentHash: contentHash || null,
         },
       });
 
-      if (chunks.length > 0) {
+      // Only insert into individual chunks table if NOT backed by a deduplicated ContentSource
+      if (!resolvedSourceId && chunks.length > 0) {
         await tx.chunk.createMany({
           data: chunks.map((c: { id: string; index: number; blocks: unknown }) => ({
             id: c.id,
@@ -155,6 +196,10 @@ export async function POST(request: Request) {
         nextBookId: book.nextBookId,
         prevBookId: book.prevBookId,
         isPublic: book.isPublic,
+        contentSourceId: book.contentSourceId,
+        startBlockIndex: book.startBlockIndex,
+        endBlockIndex: book.endBlockIndex,
+        contentHash: book.contentHash,
       },
       success: true,
     });

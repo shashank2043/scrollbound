@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { X, FileText, BookOpen, Globe } from 'lucide-react';
+import { X, FileText, BookOpen, Globe, AlertTriangle, Check } from 'lucide-react';
 import { extractPdfBlocks, ExtractProgress } from '../lib/pdf/extract';
 import { saveBook, saveChapteredNovel, createChunksFromBlocks } from '../lib/db';
 import { Book, Block } from '../lib/types';
@@ -14,6 +14,7 @@ import {
   sliceBlocksForChapters,
 } from '../lib/chapterDetector';
 import { ChapterSplitReview } from './ChapterSplitReview';
+import { computeBlocksContentHash } from '../lib/contentHash';
 
 interface AddBookModalProps {
   isOpen: boolean;
@@ -43,7 +44,12 @@ export function AddBookModal({
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<'upload' | 'review'>('upload');
   const [extractedBlocks, setExtractedBlocks] = useState<Block[] | null>(null);
+  const [contentHash, setContentHash] = useState<string | null>(null);
   const [initialSuggestions, setInitialSuggestions] = useState<ChapterSuggestion[]>([]);
+  const [duplicateWarning, setDuplicateWarning] = useState<{
+    existingTitle: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -81,7 +87,9 @@ export function AddBookModal({
       }
 
       const suggestions = detectChapters(blocks, { pdfOutline: outline });
+      const hash = await computeBlocksContentHash(blocks);
 
+      setContentHash(hash);
       setExtractedBlocks(blocks);
       setInitialSuggestions(suggestions);
       setIsProcessing(false);
@@ -93,10 +101,31 @@ export function AddBookModal({
     }
   };
 
-  const handleConfirmSingle = async (updatedBlocks?: Block[]) => {
-    const blocksToUse = updatedBlocks || extractedBlocks;
-    if (!blocksToUse || !title.trim()) return;
+  const checkDuplicateStatus = async (hash: string) => {
+    try {
+      const res = await fetch('/api/books/check-duplicate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contentHash: hash, title: title.trim() }),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch {}
+    return {
+      isDuplicateForUser: false,
+      hasGlobalContent: false,
+      contentSourceId: null,
+      existingTitle: null,
+    };
+  };
 
+  const executeSaveSingle = async (
+    blocksToUse: Block[],
+    hash: string,
+    contentSourceId?: string | null
+  ) => {
+    setDuplicateWarning(null);
     setIsProcessing(true);
     setSavingMessage('Saving single continuous novel...');
     setError(null);
@@ -113,10 +142,82 @@ export function AddBookModal({
         blockCount: blocksToUse.length,
         chunkCount: chunks.length,
         isPublic: userIsAdmin && isPublishPublic,
+        contentSourceId: contentSourceId || null,
+        contentHash: hash,
+        startBlockIndex: 0,
+        endBlockIndex: blocksToUse.length,
       };
 
       await saveBook(newBook, chunks);
       onBookAdded(newBook);
+      onClose();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      setIsProcessing(false);
+      setSavingMessage(null);
+    }
+  };
+
+  const handleConfirmSingle = async (updatedBlocks?: Block[]) => {
+    const blocksToUse = updatedBlocks || extractedBlocks;
+    if (!blocksToUse || !title.trim()) return;
+
+    setIsProcessing(true);
+    setError(null);
+
+    try {
+      const hash = contentHash || (await computeBlocksContentHash(blocksToUse));
+      const dup = await checkDuplicateStatus(hash);
+      setIsProcessing(false);
+
+      if (dup.isDuplicateForUser) {
+        setDuplicateWarning({
+          existingTitle: dup.existingTitle || title.trim(),
+          onConfirm: () => executeSaveSingle(blocksToUse, hash, dup.contentSourceId),
+        });
+        return;
+      }
+
+      await executeSaveSingle(blocksToUse, hash, dup.contentSourceId);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      setIsProcessing(false);
+    }
+  };
+
+  const executeSaveSplit = async (
+    finalSuggestions: ChapterSuggestion[],
+    blocksToUse: Block[],
+    hash: string,
+    contentSourceId?: string | null
+  ) => {
+    setDuplicateWarning(null);
+    setIsProcessing(true);
+    setSavingMessage(`Saving novel and ${finalSuggestions.length} chapters...`);
+    setError(null);
+
+    try {
+      const sliced = sliceBlocksForChapters(blocksToUse, finalSuggestions);
+      const chapterInputs = sliced.map((s) => ({
+        title: s.chapter.title,
+        blocks: s.blocks,
+        startBlockIndex: s.chapter.startBlockIndex,
+        endBlockIndex: s.chapter.endBlockIndex,
+      }));
+
+      const { parent } = await saveChapteredNovel(
+        title.trim(),
+        chapterInputs,
+        {
+          isPublic: userIsAdmin && isPublishPublic,
+          contentSourceId: contentSourceId || null,
+          contentHash: hash,
+          masterBlocks: blocksToUse,
+        }
+      );
+      onBookAdded(parent);
       onClose();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -134,28 +235,26 @@ export function AddBookModal({
     if (!blocksToUse || !title.trim()) return;
 
     setIsProcessing(true);
-    setSavingMessage(`Saving novel and ${finalSuggestions.length} chapters...`);
     setError(null);
 
     try {
-      const sliced = sliceBlocksForChapters(blocksToUse, finalSuggestions);
-      const chapterInputs = sliced.map((s) => ({
-        title: s.chapter.title,
-        blocks: s.blocks,
-      }));
+      const hash = contentHash || (await computeBlocksContentHash(blocksToUse));
+      const dup = await checkDuplicateStatus(hash);
+      setIsProcessing(false);
 
-      const { parent } = await saveChapteredNovel(
-        title.trim(),
-        chapterInputs,
-        userIsAdmin && isPublishPublic
-      );
-      onBookAdded(parent);
-      onClose();
+      if (dup.isDuplicateForUser) {
+        setDuplicateWarning({
+          existingTitle: dup.existingTitle || title.trim(),
+          onConfirm: () => executeSaveSplit(finalSuggestions, blocksToUse, hash, dup.contentSourceId),
+        });
+        return;
+      }
+
+      await executeSaveSplit(finalSuggestions, blocksToUse, hash, dup.contentSourceId);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(msg);
       setIsProcessing(false);
-      setSavingMessage(null);
     }
   };
 
@@ -345,6 +444,61 @@ export function AddBookModal({
           </div>
         )}
       </div>
+
+      {/* Duplicate Re-upload Warning Modal */}
+      {duplicateWarning && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fade-in">
+          <div
+            className="w-full max-w-md rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 animate-scale-in"
+            style={{
+              backgroundColor: 'var(--sb-bg, #000000)',
+              color: 'var(--sb-text, #ffffff)',
+              borderColor: 'rgba(128,128,128,0.25)',
+            }}
+          >
+            <div className="flex items-center gap-3 text-amber-500">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-amber-500" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold leading-tight">Duplicate Book Detected</h3>
+                <p className="text-xs opacity-70">Already present in your library</p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs leading-relaxed space-y-2">
+              <p>
+                You have already uploaded this novel as{' '}
+                <strong className="font-semibold text-amber-600 dark:text-amber-400">
+                  {duplicateWarning.existingTitle}
+                </strong>.
+              </p>
+              <p className="opacity-85">
+                Do you want to continue uploading another copy with your current split points and metadata?
+                Scrollbound will save your new chapters and split points while reusing the novel content in the background without duplicating database chunks.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setDuplicateWarning(null)}
+                className="px-4 py-2 rounded-xl text-xs font-medium border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={duplicateWarning.onConfirm}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition flex items-center gap-1.5 shadow-sm"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Continue Upload
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

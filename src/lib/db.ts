@@ -143,7 +143,7 @@ async function saveBookCore(book: Book, chunks: Chunk[]): Promise<void> {
       title: book.title,
       blockCount: book.blockCount,
       chunkCount: book.chunkCount,
-      chunks: initialChunks,
+      chunks: book.contentSourceId ? [] : initialChunks,
       parentId: book.parentId,
       chapterIndex: book.chapterIndex,
       chapterTitle: book.chapterTitle,
@@ -151,6 +151,10 @@ async function saveBookCore(book: Book, chunks: Chunk[]): Promise<void> {
       nextBookId: book.nextBookId,
       prevBookId: book.prevBookId,
       isPublic: Boolean(book.isPublic),
+      contentSourceId: book.contentSourceId || null,
+      startBlockIndex: typeof book.startBlockIndex === 'number' ? book.startBlockIndex : null,
+      endBlockIndex: typeof book.endBlockIndex === 'number' ? book.endBlockIndex : null,
+      contentHash: book.contentHash || null,
     }),
   });
 
@@ -159,8 +163,8 @@ async function saveBookCore(book: Book, chunks: Chunk[]): Promise<void> {
     throw new Error(data.error || 'Failed to save book to database.');
   }
 
-  // 4. Background upload remaining chunks without blocking the UI
-  if (remainingChunks.length > 0) {
+  // 4. Background upload remaining chunks without blocking the UI (only if NOT deduplicated)
+  if (!book.contentSourceId && remainingChunks.length > 0) {
     uploadChunksInBackground(book.id, remainingChunks);
   }
 }
@@ -173,6 +177,15 @@ export const saveBook = aopLogged('saveBook', undefined, saveBookCore);
 export interface ChapterInput {
   title: string;
   blocks: Block[];
+  startBlockIndex?: number;
+  endBlockIndex?: number;
+}
+
+export interface SaveChapteredNovelOptions {
+  isPublic?: boolean;
+  contentSourceId?: string | null;
+  contentHash?: string | null;
+  masterBlocks?: Block[];
 }
 
 /**
@@ -182,8 +195,17 @@ export interface ChapterInput {
 export async function saveChapteredNovel(
   novelTitle: string,
   chapterInputs: ChapterInput[],
-  isPublic = false
+  isPublicOrOptions: boolean | SaveChapteredNovelOptions = false
 ): Promise<{ parent: Book; chapters: Book[] }> {
+  const options: SaveChapteredNovelOptions =
+    typeof isPublicOrOptions === 'boolean'
+      ? { isPublic: isPublicOrOptions }
+      : isPublicOrOptions;
+
+  const isPublic = Boolean(options.isPublic);
+  const contentSourceId = options.contentSourceId || null;
+  const contentHash = options.contentHash || null;
+
   const parentId = 'novel_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
   const totalBlocks = chapterInputs.reduce((sum, ch) => sum + ch.blocks.length, 0);
 
@@ -213,6 +235,10 @@ export async function saveChapteredNovel(
       prevBookId: idx > 0 ? chapterIds[idx - 1] : null,
       nextBookId: idx < chapterInputs.length - 1 ? chapterIds[idx + 1] : null,
       isPublic,
+      contentSourceId,
+      contentHash,
+      startBlockIndex: typeof input.startBlockIndex === 'number' ? input.startBlockIndex : null,
+      endBlockIndex: typeof input.endBlockIndex === 'number' ? input.endBlockIndex : null,
     };
 
     chapters.push({ book: chapterBook, chunks });
@@ -227,12 +253,20 @@ export async function saveChapteredNovel(
     chunkCount: 0,
     totalChapters: chapterInputs.length,
     isPublic,
+    contentSourceId,
+    contentHash,
   };
 
-  // 1. Save parent book container
-  await saveBook(parentBook, []);
+  // If first upload of novel globally, parent container uploads master chunks once to seed ContentSource
+  const parentChunks =
+    !contentSourceId && contentHash && options.masterBlocks
+      ? createChunksFromBlocks(parentId, options.masterBlocks)
+      : [];
 
-  // 2. Save each chapter book in order
+  // 1. Save parent book container (seeds ContentSource if needed)
+  await saveBook(parentBook, parentChunks);
+
+  // 2. Save each chapter book in order (reuses ContentSource with 0 new chunk rows)
   for (const item of chapters) {
     await saveBook(item.book, item.chunks);
   }
@@ -414,6 +448,10 @@ async function splitExistingBookCore(
       totalChapters: suggestions.length,
       prevBookId: idx > 0 ? chapterIds[idx - 1] : null,
       nextBookId: idx < suggestions.length - 1 ? chapterIds[idx + 1] : null,
+      contentSourceId: parentBook.contentSourceId || null,
+      contentHash: parentBook.contentHash || null,
+      startBlockIndex: typeof chapter.startBlockIndex === 'number' ? chapter.startBlockIndex : null,
+      endBlockIndex: typeof chapter.endBlockIndex === 'number' ? chapter.endBlockIndex : null,
     };
 
     // Pre-cache in memory & session storage
@@ -432,7 +470,9 @@ async function splitExistingBookCore(
     newChapterBooks.push(chapterBook);
     chaptersPayload.push({
       ...chapterBook,
-      chunks,
+      startBlockIndex: chapter.startBlockIndex,
+      endBlockIndex: chapter.endBlockIndex,
+      chunks: parentBook.contentSourceId ? [] : chunks,
     });
   }
 

@@ -101,41 +101,57 @@ export async function POST(request: Request, context: RouteContext) {
         });
 
         // 3. Batch insert all chapter books in a single round-trip query
-        const chapterBooksData = chapters.map((ch) => ({
-          id: ch.id,
-          userId: user.id,
-          title: ch.title,
-          parentId: bookId,
-          chapterIndex: ch.chapterIndex,
-          chapterTitle: ch.chapterTitle,
-          totalChapters: chapters.length,
-          nextBookId: ch.nextBookId || null,
-          prevBookId: ch.prevBookId || null,
-          blockCount: ch.blockCount || 0,
-          chunkCount: ch.chunkCount || (ch.chunks?.length ?? 0),
-          isPublic: parentBook.isPublic,
-        }));
+        const hasParentSource = Boolean(parentBook.contentSourceId);
+        const parentBaseOffset = parentBook.startBlockIndex ?? 0;
+
+        let accumulatedOffset = 0;
+        const chapterBooksData = chapters.map((ch: any) => {
+          const chStart = typeof ch.startBlockIndex === 'number' ? ch.startBlockIndex : accumulatedOffset;
+          const chEnd = typeof ch.endBlockIndex === 'number' ? ch.endBlockIndex : (chStart + (ch.blockCount || 0));
+          accumulatedOffset = chEnd;
+
+          return {
+            id: ch.id,
+            userId: user.id,
+            title: ch.title,
+            parentId: bookId,
+            chapterIndex: ch.chapterIndex,
+            chapterTitle: ch.chapterTitle,
+            totalChapters: chapters.length,
+            nextBookId: ch.nextBookId || null,
+            prevBookId: ch.prevBookId || null,
+            blockCount: ch.blockCount || 0,
+            chunkCount: ch.chunkCount || (ch.chunks?.length ?? 0),
+            isPublic: parentBook.isPublic,
+            contentSourceId: parentBook.contentSourceId || null,
+            contentHash: parentBook.contentHash || null,
+            startBlockIndex: hasParentSource ? parentBaseOffset + chStart : null,
+            endBlockIndex: hasParentSource ? parentBaseOffset + chEnd : null,
+          };
+        });
 
         await tx.book.createMany({
           data: chapterBooksData,
         });
 
-        // 4. Batch insert all chunks across all chapters in a single round-trip query
-        const allChunksData = chapters.flatMap((ch) =>
-          Array.isArray(ch.chunks)
-            ? ch.chunks.map((c: { id: string; index: number; blocks: unknown }) => ({
-                id: c.id,
-                bookId: ch.id,
-                index: c.index,
-                blocks: c.blocks as Prisma.InputJsonValue,
-              }))
-            : []
-        );
+        // 4. Batch insert chunks across chapters ONLY if not backed by ContentSource
+        if (!hasParentSource) {
+          const allChunksData = chapters.flatMap((ch) =>
+            Array.isArray(ch.chunks)
+              ? ch.chunks.map((c: { id: string; index: number; blocks: unknown }) => ({
+                  id: c.id,
+                  bookId: ch.id,
+                  index: c.index,
+                  blocks: c.blocks as Prisma.InputJsonValue,
+                }))
+              : []
+          );
 
-        if (allChunksData.length > 0) {
-          await tx.chunk.createMany({
-            data: allChunksData,
-          });
+          if (allChunksData.length > 0) {
+            await tx.chunk.createMany({
+              data: allChunksData,
+            });
+          }
         }
 
         // 5. Migrate user's existing reading progress to the appropriate chapter if available

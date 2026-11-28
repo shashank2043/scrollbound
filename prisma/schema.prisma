@@ -95,17 +95,51 @@ model Book {
 
   isPublic      Boolean    @default(false)
 
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent     Book?      @relation("BookChapters", fields: [parentId], references: [id], onDelete: Cascade)
-  chapters   Book[]     @relation("BookChapters")
-  chunks     Chunk[]
-  bookmarks  Bookmark[]
-  progress   Progress[]
+  contentSourceId String?
+  startBlockIndex Int?
+  endBlockIndex   Int?
+  contentHash     String?
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent        Book?          @relation("BookChapters", fields: [parentId], references: [id], onDelete: Cascade)
+  chapters      Book[]         @relation("BookChapters")
+  chunks        Chunk[]
+  contentSource ContentSource? @relation(fields: [contentSourceId], references: [id], onDelete: SetNull)
+  bookmarks     Bookmark[]
+  progress      Progress[]
 
   @@index([userId])
   @@index([parentId])
   @@index([isPublic])
+  @@index([contentHash])
+  @@index([contentSourceId])
   @@map("books")
+}
+
+model ContentSource {
+  id          String         @id @default(uuid())
+  contentHash String         @unique
+  title       String?
+  totalBlocks Int            @default(0)
+  createdAt   DateTime       @default(now())
+
+  chunks      ContentChunk[]
+  books       Book[]
+
+  @@map("content_sources")
+}
+
+model ContentChunk {
+  id              String        @id // `${contentSourceId}:${index}`
+  contentSourceId String
+  index           Int
+  blocks          Json
+
+  contentSource   ContentSource @relation(fields: [contentSourceId], references: [id], onDelete: Cascade)
+
+  @@unique([contentSourceId, index])
+  @@index([contentSourceId])
+  @@map("content_chunks")
 }
 
 model Chunk {

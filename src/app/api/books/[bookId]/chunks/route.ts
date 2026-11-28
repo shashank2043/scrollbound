@@ -31,6 +31,65 @@ export async function GET(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Book not found' }, { status: 404 });
     }
 
+    if (book.contentSourceId) {
+      const CHUNK_SIZE = 50;
+      const startBlock = book.startBlockIndex ?? 0;
+      const totalAvailable = (book as any).contentSource?.totalBlocks ?? (startBlock + book.blockCount);
+      const endBlock = book.endBlockIndex ?? totalAvailable;
+      const totalChapterBlocks = Math.max(0, endBlock - startBlock);
+      const chunkCount = Math.ceil(totalChapterBlocks / CHUNK_SIZE);
+
+      if (chunkCount === 0) {
+        return NextResponse.json({ chunks: [] });
+      }
+
+      const masterStartIdx = Math.floor(startBlock / CHUNK_SIZE);
+      const masterEndIdx = Math.floor((endBlock - 1) / CHUNK_SIZE);
+      const neededIndices: number[] = [];
+      for (let i = masterStartIdx; i <= masterEndIdx; i++) {
+        neededIndices.push(i);
+      }
+
+      const masterChunks = await prisma.contentChunk.findMany({
+        where: {
+          contentSourceId: book.contentSourceId,
+          index: { in: neededIndices },
+        },
+        orderBy: { index: 'asc' },
+      });
+
+      const gatheredBlocks: any[] = [];
+      for (const mc of masterChunks) {
+        if (Array.isArray(mc.blocks)) {
+          gatheredBlocks.push(...mc.blocks);
+        }
+      }
+
+      const firstMasterBlockAbs = masterStartIdx * CHUNK_SIZE;
+      const sliceFrom = startBlock - firstMasterBlockAbs;
+      const sliceTo = sliceFrom + totalChapterBlocks;
+      const allChapterBlocks = gatheredBlocks.slice(sliceFrom, sliceTo);
+
+      const assembledChunks = [];
+      for (let cIdx = 0; cIdx < chunkCount; cIdx++) {
+        const cStart = cIdx * CHUNK_SIZE;
+        const cEnd = Math.min(totalChapterBlocks, cStart + CHUNK_SIZE);
+        const chunkBlocks = allChapterBlocks.slice(cStart, cEnd).map((b: any, i: number) => ({
+          ...b,
+          id: cStart + i,
+        }));
+
+        assembledChunks.push({
+          id: `${bookId}:${cIdx}`,
+          bookId,
+          index: cIdx,
+          blocks: chunkBlocks,
+        });
+      }
+
+      return NextResponse.json({ chunks: assembledChunks });
+    }
+
     const chunks = await prisma.chunk.findMany({
       where: { bookId },
       orderBy: { index: 'asc' },
