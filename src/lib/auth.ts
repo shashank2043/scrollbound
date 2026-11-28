@@ -3,6 +3,7 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { nextCookies } from 'better-auth/next-js';
 import { prisma } from './prisma';
 import { headers } from 'next/headers';
+import { isNextControlFlowError } from './nextError';
 
 function getAuthBaseURL(): string {
   // If explicitly set and not localhost
@@ -120,7 +121,10 @@ export async function getCurrentUser(request?: Request) {
     } else {
       try {
         reqHeaders = await headers();
-      } catch {
+      } catch (hErr) {
+        if (isNextControlFlowError(hErr)) {
+          throw hErr;
+        }
         // During static prerendering or outside request context
         return null;
       }
@@ -149,6 +153,9 @@ export async function getCurrentUser(request?: Request) {
 
       return user || (session.user as unknown as typeof user);
     } catch (dbErr) {
+      if (isNextControlFlowError(dbErr)) {
+        throw dbErr;
+      }
       // If PostgreSQL connection pool is busy or reconnecting, fall back to valid session user
       console.warn('[getCurrentUser] Database fetch failed, falling back to session user:', dbErr);
       return session.user as unknown as {
@@ -161,6 +168,9 @@ export async function getCurrentUser(request?: Request) {
       };
     }
   } catch (err) {
+    if (isNextControlFlowError(err)) {
+      throw err;
+    }
     console.warn('[getCurrentUser] Session retrieval failed:', err);
     return null;
   }

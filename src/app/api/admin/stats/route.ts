@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { isAdmin } from '@/lib/admin';
+import { isNextControlFlowError } from '@/lib/nextError';
 
 /**
  * GET /api/admin/stats
@@ -160,6 +161,9 @@ export async function GET(request: Request) {
       recentActivity,
     });
   } catch (err: unknown) {
+    if (isNextControlFlowError(err)) {
+      throw err;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: msg }, { status: 500 });
   }

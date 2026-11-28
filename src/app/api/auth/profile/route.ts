@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { isNextControlFlowError } from '@/lib/nextError';
 
 /**
  * GET /api/auth/profile
@@ -32,6 +33,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ user: dbUser || user });
   } catch (err: unknown) {
+    if (isNextControlFlowError(err)) {
+      throw err;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: msg }, { status: 500 });
   }
@@ -59,6 +63,9 @@ export async function DELETE(request: Request) {
       message: 'User account and all associated library data permanently deleted.',
     });
   } catch (err: unknown) {
+    if (isNextControlFlowError(err)) {
+      throw err;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: msg }, { status: 500 });
   }
