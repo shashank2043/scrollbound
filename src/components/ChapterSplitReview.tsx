@@ -10,6 +10,7 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Eye,
   List,
   Check,
@@ -71,6 +72,29 @@ export function ChapterSplitReview({
   // Manual fallback block number entry
   const [manualBlockNumber, setManualBlockNumber] = useState<number>(0);
   const [showManualInput, setShowManualInput] = useState(false);
+
+  // Themed jump to chapter dropdown state
+  const [isChapterMenuOpen, setIsChapterMenuOpen] = useState(false);
+  const [selectedChapterId, setSelectedChapterId] = useState<string | null>(null);
+  const chapterMenuRef = useRef<HTMLDivElement>(null);
+
+  // Close chapter dropdown on outside click
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        chapterMenuRef.current &&
+        !chapterMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsChapterMenuOpen(false);
+      }
+    }
+    if (isChapterMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isChapterMenuOpen]);
 
   const contentContainerRef = useRef<HTMLDivElement>(null);
 
@@ -143,6 +167,7 @@ export function ChapterSplitReview({
   const handleJumpToChapter = (chapterId: string) => {
     const found = suggestions.find((s) => s.id === chapterId);
     if (found) {
+      setSelectedChapterId(chapterId);
       jumpToBlock(found.startBlockIndex);
       setViewTab('visual');
     }
@@ -376,23 +401,66 @@ export function ChapterSplitReview({
               </button>
             </div>
 
-            {/* Quick jump to chapter dropdown */}
-            <div className="flex items-center gap-2">
+            {/* Quick jump to chapter custom themed dropdown */}
+            <div className="relative flex items-center gap-1.5" ref={chapterMenuRef}>
               <span className="text-[11px] opacity-60 hidden sm:inline">Jump to:</span>
-              <select
-                onChange={(e) => handleJumpToChapter(e.target.value)}
-                className="text-xs px-2 py-1 rounded-lg border border-black/15 dark:border-white/15 bg-transparent focus:outline-none max-w-[150px] sm:max-w-[200px] truncate"
-                defaultValue=""
+              <button
+                type="button"
+                onClick={() => setIsChapterMenuOpen(!isChapterMenuOpen)}
+                className="text-xs px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-1.5 transition cursor-pointer max-w-[160px] sm:max-w-[220px]"
+                style={{
+                  backgroundColor: 'var(--sb-bg)',
+                  color: 'var(--sb-text)',
+                  borderColor: 'rgba(128, 128, 128, 0.25)',
+                }}
+                aria-haspopup="listbox"
+                aria-expanded={isChapterMenuOpen}
               >
-                <option value="" disabled>
-                  Select Chapter...
-                </option>
-                {suggestions.map((chap, idx) => (
-                  <option key={chap.id} value={chap.id}>
-                    Ch. {idx + 1}: {chap.title}
-                  </option>
-                ))}
-              </select>
+                <span className="truncate">
+                  {selectedChapterId
+                    ? `Ch. ${suggestions.findIndex((s) => s.id === selectedChapterId) + 1}: ${
+                        suggestions.find((s) => s.id === selectedChapterId)?.title
+                      }`
+                    : 'Select Chapter...'}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60" />
+              </button>
+
+              {isChapterMenuOpen && (
+                <div
+                  className="absolute right-0 top-full mt-1 w-64 max-h-60 overflow-y-auto rounded-xl shadow-2xl z-30 py-1 border divide-y divide-black/5 dark:divide-white/5 animate-fade-in font-sans"
+                  style={{
+                    backgroundColor: 'var(--sb-bg)',
+                    color: 'var(--sb-text)',
+                    borderColor: 'rgba(128, 128, 128, 0.25)',
+                  }}
+                  role="listbox"
+                >
+                  {suggestions.map((chap, idx) => (
+                    <button
+                      key={chap.id}
+                      type="button"
+                      onClick={() => {
+                        handleJumpToChapter(chap.id);
+                        setIsChapterMenuOpen(false);
+                      }}
+                      className="w-full text-left px-3 py-2 text-xs hover:bg-black/5 dark:hover:bg-white/5 transition flex items-center justify-between gap-2 cursor-pointer"
+                      role="option"
+                      aria-selected={selectedChapterId === chap.id}
+                    >
+                      <div className="truncate flex-1 min-w-0">
+                        <span className="font-mono font-bold mr-1.5 opacity-70">
+                          Ch. {idx + 1}
+                        </span>
+                        <span className="font-semibold">{chap.title}</span>
+                      </div>
+                      <span className="text-[10px] opacity-50 font-mono shrink-0">
+                        #{chap.startBlockIndex}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -631,7 +699,12 @@ export function ChapterSplitReview({
                                 value={dividePartA}
                                 onChange={(e) => setDividePartA(e.target.value)}
                                 rows={4}
-                                className="w-full p-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-black/40 text-xs font-serif leading-relaxed focus:outline-none focus:ring-1 focus:ring-purple-500 resize-y"
+                                className="w-full p-2 rounded-lg text-xs font-serif leading-relaxed focus:outline-none focus:ring-1 focus:ring-purple-500 resize-y"
+                                style={{
+                                  backgroundColor: 'var(--sb-bg)',
+                                  color: 'var(--sb-text)',
+                                  border: '1px solid rgba(128, 128, 128, 0.25)',
+                                }}
                                 placeholder="Text belonging to preceding chapter..."
                               />
                             </div>
@@ -643,7 +716,12 @@ export function ChapterSplitReview({
                                 value={dividePartB}
                                 onChange={(e) => setDividePartB(e.target.value)}
                                 rows={4}
-                                className="w-full p-2 rounded-lg border border-purple-500/30 bg-white dark:bg-black/40 text-xs font-serif leading-relaxed focus:outline-none focus:ring-1 focus:ring-purple-500 resize-y"
+                                className="w-full p-2 rounded-lg text-xs font-serif leading-relaxed focus:outline-none focus:ring-1 focus:ring-purple-500 resize-y"
+                                style={{
+                                  backgroundColor: 'var(--sb-bg)',
+                                  color: 'var(--sb-text)',
+                                  border: '1px solid rgba(147, 51, 234, 0.35)',
+                                }}
                                 placeholder="Text belonging to next chapter..."
                               />
                             </div>
@@ -669,7 +747,12 @@ export function ChapterSplitReview({
                                 value={divideCustomTitle}
                                 onChange={(e) => setDivideCustomTitle(e.target.value)}
                                 placeholder="New chapter title..."
-                                className="px-2.5 py-1 rounded-lg border border-purple-500/30 bg-white dark:bg-black/40 text-xs min-w-[180px] focus:outline-none focus:ring-1 focus:ring-purple-500"
+                                className="px-2.5 py-1 rounded-lg text-xs min-w-[180px] focus:outline-none focus:ring-1 focus:ring-purple-500"
+                                style={{
+                                  backgroundColor: 'var(--sb-bg)',
+                                  color: 'var(--sb-text)',
+                                  border: '1px solid rgba(147, 51, 234, 0.35)',
+                                }}
                               />
                             )}
                           </div>
