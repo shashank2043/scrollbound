@@ -4,6 +4,12 @@ export interface Block {
   id: number;
   type: BlockType;
   text: string;
+  pageNumber?: number;
+}
+
+export interface PdfOutlineItem {
+  title: string;
+  pageNumber: number;
 }
 
 export interface Book {

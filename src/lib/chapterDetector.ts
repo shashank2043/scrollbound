@@ -1,4 +1,4 @@
-import { Block } from './types';
+import { Block, PdfOutlineItem } from './types';
 
 export interface ChapterSuggestion {
   id: string;
@@ -11,6 +11,7 @@ export interface ChapterSuggestion {
 export interface ChapterDetectionOptions {
   keyword?: string;
   minBlocksPerChapter?: number;
+  pdfOutline?: PdfOutlineItem[];
 }
 
 function escapeRegExp(str: string): string {
@@ -49,7 +50,109 @@ export function detectChapters(
 ): ChapterSuggestion[] {
   if (!blocks || blocks.length === 0) return [];
 
-  const { keyword, minBlocksPerChapter = 1 } = options;
+  const { keyword, minBlocksPerChapter = 1, pdfOutline } = options;
+
+  // 1. If PDF Document Outline is provided, use outline metadata to detect exact chapter boundaries
+  if (pdfOutline && pdfOutline.length > 0) {
+    const outlineStarts: { blockIndex: number; title: string }[] = [];
+
+    for (const item of pdfOutline) {
+      const cleanTitle = item.title.trim();
+      const normTitle = cleanTitle.toLowerCase();
+
+      let targetIndex = -1;
+
+      // Strategy A: Find block on this exact page (or page + 1 for blank divider pages)
+      if (item.pageNumber) {
+        for (const p of [item.pageNumber, item.pageNumber + 1]) {
+          // A1: Match title on page p
+          for (let i = 0; i < blocks.length; i++) {
+            const b = blocks[i];
+            if (b.pageNumber === p) {
+              const bText = b.text.toLowerCase().trim();
+              if (
+                bText === normTitle ||
+                bText.startsWith(normTitle) ||
+                (normTitle.length >= 6 && bText.includes(normTitle))
+              ) {
+                targetIndex = i;
+                break;
+              }
+            }
+          }
+          if (targetIndex !== -1) break;
+
+          // A2: Fallback to first block on page p
+          for (let i = 0; i < blocks.length; i++) {
+            if (blocks[i].pageNumber === p) {
+              targetIndex = i;
+              break;
+            }
+          }
+          if (targetIndex !== -1) break;
+        }
+      }
+
+      // Strategy B: Text match anywhere in body (excluding preliminary TOC / front matter pages <= 5)
+      if (targetIndex === -1) {
+        for (let i = 0; i < blocks.length; i++) {
+          const b = blocks[i];
+          if (b.pageNumber && b.pageNumber <= 5) continue; // Skip TOC pages
+          const bText = b.text.toLowerCase().trim();
+          if (
+            (b.type === 'heading' || bText.length <= 80) &&
+            (bText === normTitle || bText.startsWith(normTitle))
+          ) {
+            targetIndex = i;
+            break;
+          }
+        }
+      }
+
+      if (targetIndex !== -1 && !outlineStarts.some((s) => s.blockIndex === targetIndex)) {
+        outlineStarts.push({
+          blockIndex: targetIndex,
+          title: cleanTitle,
+        });
+      }
+    }
+
+    if (outlineStarts.length > 0) {
+      outlineStarts.sort((a, b) => a.blockIndex - b.blockIndex);
+
+      const suggestions: ChapterSuggestion[] = [];
+
+      // If first outline item starts after block 0, add front matter
+      if (outlineStarts[0].blockIndex > 0) {
+        suggestions.push({
+          id: 'chap_front_matter',
+          title: 'Prologue / Front Matter',
+          startBlockIndex: 0,
+          endBlockIndex: outlineStarts[0].blockIndex,
+          previewSnippet: blocks[0]?.text.slice(0, 100) || '',
+        });
+      }
+
+      for (let idx = 0; idx < outlineStarts.length; idx++) {
+        const item = outlineStarts[idx];
+        const nextStart =
+          idx + 1 < outlineStarts.length
+            ? outlineStarts[idx + 1].blockIndex
+            : blocks.length;
+
+        suggestions.push({
+          id: `chap_outline_${idx + 1}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          title: item.title,
+          startBlockIndex: item.blockIndex,
+          endBlockIndex: nextStart,
+          previewSnippet: blocks[item.blockIndex]?.text.slice(0, 100) || '',
+        });
+      }
+
+      return recalculateBoundaries(suggestions, blocks.length);
+    }
+  }
+
   const userKeyword = keyword?.trim();
 
   // Build custom regex if keyword is supplied

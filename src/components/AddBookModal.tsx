@@ -72,7 +72,7 @@ export function AddBookModal({
 
     try {
       const arrayBuffer = await file.arrayBuffer();
-      const { blocks } = await extractPdfBlocks(arrayBuffer, {
+      const { blocks, outline } = await extractPdfBlocks(arrayBuffer, {
         onProgress: (p) => setProgress(p),
       });
 
@@ -80,7 +80,7 @@ export function AddBookModal({
         throw new Error('No readable text content found in this PDF.');
       }
 
-      const suggestions = detectChapters(blocks);
+      const suggestions = detectChapters(blocks, { pdfOutline: outline });
 
       setExtractedBlocks(blocks);
       setInitialSuggestions(suggestions);

@@ -7,7 +7,7 @@ import {
   splitBlockIntoTwo,
   ChapterSuggestion,
 } from '../src/lib/chapterDetector';
-import { Block } from '../src/lib/types';
+import { Block, PdfOutlineItem } from '../src/lib/types';
 
 describe('Chapter Detection Engine', () => {
   const sampleBlocks: Block[] = [
@@ -203,5 +203,42 @@ describe('Chapter Detection Engine', () => {
     assert.throws(() => {
       splitBlockIntoTwo(mixedBlocks, 2, '', 'Part B', initialSuggestions);
     }, /Both split parts must contain non-empty text/);
+  });
+
+  it('detects chapters from PDF document outline using destination page numbers', () => {
+    const blocksWithPages: Block[] = [
+      { id: 0, type: 'paragraph', text: 'Front matter text', pageNumber: 1 },
+      { id: 1, type: 'paragraph', text: 'More preface', pageNumber: 2 },
+      { id: 2, type: 'heading', text: 'Chapter One', pageNumber: 3 },
+      { id: 3, type: 'paragraph', text: 'Body paragraph of chapter 1', pageNumber: 3 },
+      { id: 4, type: 'heading', text: 'So Be It', pageNumber: 10 },
+      { id: 5, type: 'paragraph', text: 'Manuscript diary entry', pageNumber: 10 },
+      { id: 6, type: 'heading', text: 'Chapter Two', pageNumber: 15 },
+    ];
+
+    const outline: PdfOutlineItem[] = [
+      { title: 'Chapter One', pageNumber: 3 },
+      { title: 'So Be It', pageNumber: 10 },
+      { title: 'Chapter Two', pageNumber: 15 },
+    ];
+
+    const suggestions = detectChapters(blocksWithPages, { pdfOutline: outline });
+
+    assert.strictEqual(suggestions.length, 4); // Prologue/Front Matter + Chapter One + So Be It + Chapter Two
+    assert.strictEqual(suggestions[0].title, 'Prologue / Front Matter');
+    assert.strictEqual(suggestions[0].startBlockIndex, 0);
+    assert.strictEqual(suggestions[0].endBlockIndex, 2);
+
+    assert.strictEqual(suggestions[1].title, 'Chapter One');
+    assert.strictEqual(suggestions[1].startBlockIndex, 2);
+    assert.strictEqual(suggestions[1].endBlockIndex, 4);
+
+    assert.strictEqual(suggestions[2].title, 'So Be It');
+    assert.strictEqual(suggestions[2].startBlockIndex, 4);
+    assert.strictEqual(suggestions[2].endBlockIndex, 6);
+
+    assert.strictEqual(suggestions[3].title, 'Chapter Two');
+    assert.strictEqual(suggestions[3].startBlockIndex, 6);
+    assert.strictEqual(suggestions[3].endBlockIndex, 7);
   });
 });

@@ -345,6 +345,7 @@ export function reflowLinesToBlocks(
   const blocks: Block[] = [];
   let currentBlockType: BlockType = 'paragraph';
   let currentBlockText = '';
+  let currentBlockPage = lines[0]?.page || 1;
   let blockIdCounter = startBlockId;
 
   const flushBlock = () => {
@@ -354,6 +355,7 @@ export function reflowLinesToBlocks(
         id: blockIdCounter++,
         type: currentBlockType,
         text: trimmed,
+        pageNumber: currentBlockPage,
       });
     }
     currentBlockText = '';
@@ -372,6 +374,7 @@ export function reflowLinesToBlocks(
       flushBlock();
       currentBlockType = 'heading';
       currentBlockText = line.text;
+      currentBlockPage = line.page;
       flushBlock();
       continue;
     }
@@ -414,6 +417,7 @@ export function reflowLinesToBlocks(
 
     if (currentBlockText.length === 0) {
       currentBlockText = line.text;
+      currentBlockPage = line.page;
     } else {
       currentBlockText = joinWithHyphenHandling(currentBlockText, line.text);
     }

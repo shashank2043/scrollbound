@@ -1,4 +1,4 @@
-import { Block } from '../types';
+import { Block, PdfOutlineItem } from '../types';
 import {
   RawTextItem,
   groupItemsIntoLines,
@@ -39,7 +39,7 @@ export async function extractPdfBlocks(
     startBlockId?: number;
     onProgress?: (progress: ExtractProgress) => void;
   }
-): Promise<{ blocks: Block[]; totalPages: number }> {
+): Promise<{ blocks: Block[]; totalPages: number; outline: PdfOutlineItem[] }> {
   const { startBlockId = 0, onProgress } = options || {};
 
   onProgress?.({ current: 0, total: 100, stage: 'loading' });
@@ -55,6 +55,44 @@ export async function extractPdfBlocks(
 
   if (totalPages === 0) {
     throw new Error('The selected PDF file contains no pages.');
+  }
+
+  // Extract PDF document outline / bookmarks if present
+  const outline: PdfOutlineItem[] = [];
+  try {
+    const rawOutline = await doc.getOutline();
+    if (rawOutline && rawOutline.length > 0) {
+      async function walkOutline(nodes: any[]) {
+        for (const node of nodes) {
+          try {
+            let dest = node.dest;
+            if (typeof dest === 'string') {
+              dest = await doc.getDestination(dest);
+            }
+            if (dest && dest[0]) {
+              const pageIndex = await doc.getPageIndex(dest[0]);
+              if (typeof pageIndex === 'number' && pageIndex >= 0) {
+                const cleanTitle = (node.title || '').trim().replace(/\s+/g, ' ');
+                if (cleanTitle) {
+                  outline.push({
+                    title: cleanTitle,
+                    pageNumber: pageIndex + 1,
+                  });
+                }
+              }
+            }
+          } catch {
+            // Destination resolution fallback
+          }
+          if (node.items && node.items.length > 0) {
+            await walkOutline(node.items);
+          }
+        }
+      }
+      await walkOutline(rawOutline);
+    }
+  } catch {
+    // Graceful fallback if outline cannot be extracted
   }
 
   const allRawItems: RawTextItem[] = [];
@@ -131,5 +169,5 @@ export async function extractPdfBlocks(
     );
   }
 
-  return { blocks, totalPages };
+  return { blocks, totalPages, outline };
 }
