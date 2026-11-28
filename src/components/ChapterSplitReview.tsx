@@ -19,6 +19,7 @@ import {
   ArrowRight,
   SeparatorHorizontal,
   Zap,
+  AlertTriangle,
 } from 'lucide-react';
 import { Block } from '../lib/types';
 import {
@@ -95,6 +96,22 @@ export function ChapterSplitReview({
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [isChapterMenuOpen]);
+
+  // Clear all breakpoints confirmation state
+  const [isConfirmingClearAll, setIsConfirmingClearAll] = useState(false);
+
+  const handleRemoveAllBreakpoints = () => {
+    const singleChapter: ChapterSuggestion = {
+      id: `chap_single_${Date.now()}`,
+      title: 'Full Novel',
+      startBlockIndex: 0,
+      endBlockIndex: blocks.length,
+      previewSnippet: blocks[0]?.text.slice(0, 100) || '',
+    };
+    setSuggestions([singleChapter]);
+    setSelectedChapterId(singleChapter.id);
+    setIsConfirmingClearAll(false);
+  };
 
   const contentContainerRef = useRef<HTMLDivElement>(null);
 
@@ -537,18 +554,61 @@ export function ChapterSplitReview({
                 </div>
               </div>
 
-              {/* Instructions Banner with Split Block info */}
-              <div className="px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 text-[11px] flex items-center justify-between shrink-0">
+              {/* Instructions Banner with Split Block info and Remove All Breakpoints */}
+              <div className="px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 text-[11px] flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-1.5">
                   <Scissors className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     Click <strong>&quot;Split Here&quot;</strong> to set a chapter cut, or <strong>&quot;Divide Block&quot;</strong> to split a block containing text from two chapters.
                   </span>
                 </div>
-                <span className="opacity-75 font-mono text-[10px]">
-                  {suggestions.length} Chapters Active
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="opacity-75 font-mono text-[10px]">
+                    {suggestions.length} Chapters Active
+                  </span>
+                  {suggestions.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsConfirmingClearAll(true)}
+                      className="text-red-500 hover:text-red-600 font-semibold text-[11px] flex items-center gap-1 cursor-pointer transition"
+                      title="Remove all chapter breakpoints and start with 1 continuous novel"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Remove All Breakpoints</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {/* Confirmation Alert to Remove All Breakpoints */}
+              {isConfirmingClearAll && (
+                <div className="p-3 rounded-xl border border-red-500/40 bg-red-500/10 text-xs space-y-2 animate-fade-in shrink-0">
+                  <div className="font-bold text-red-600 dark:text-red-400 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Remove all {suggestions.length} chapter breakpoints?</span>
+                  </div>
+                  <p className="opacity-80 text-[11px] leading-relaxed">
+                    This will merge all chapters into a single continuous novel (1 chapter). You can then manually browse the text and place new breakpoints wherever you want.
+                  </p>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleRemoveAllBreakpoints}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Yes, Remove All Breakpoints</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsConfirmingClearAll(false)}
+                      className="px-3 py-1.5 rounded-lg border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5 text-xs transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Scrollable Content Reading Window */}
               <div
@@ -829,9 +889,21 @@ export function ChapterSplitReview({
               {/* Pattern Auto-Detector Bar */}
               <div className="p-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] space-y-2 shrink-0">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold opacity-75">
-                    Pattern Auto-Scanner
-                  </label>
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-semibold opacity-75">
+                      Pattern Auto-Scanner
+                    </label>
+                    {suggestions.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setIsConfirmingClearAll(true)}
+                        className="text-red-500 hover:text-red-600 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Remove All Breakpoints</span>
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setShowManualInput(!showManualInput)}
