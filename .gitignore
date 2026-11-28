@@ -48,3 +48,6 @@ next-env.d.ts
 
 # sample documents
 *.pdf
+/sample books/
+sample books/
+sample-books/
