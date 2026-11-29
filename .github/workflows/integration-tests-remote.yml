@@ -28,7 +28,7 @@ jobs:
         if: github.event_name == 'repository_dispatch'
         uses: 'vercel/repository-dispatch/actions/status@v1'
         with:
-          name: Vercel - scrollbound: lint
+          name: Vercel - scrollbound: Playwright Remote & Preview Tests
 
       - name: Checkout Code
         uses: actions/checkout@v6
