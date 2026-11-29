@@ -20,8 +20,8 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: scrollbound
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
@@ -46,14 +46,18 @@ jobs:
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Configure Ephemeral CI Environment
+        run: |
+          echo "DATABASE_URL=postgresql://postgres@localhost:5432/scrollbound" >> "$GITHUB_ENV"
+          echo "DIRECT_URL=postgresql://postgres@localhost:5432/scrollbound" >> "$GITHUB_ENV"
+          echo "BETTER_AUTH_URL=http://localhost:3000" >> "$GITHUB_ENV"
+          echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
       - name: Generate Prisma Client
         run: pnpm exec prisma generate
 
       - name: Push Prisma Schema to Test Database
         run: pnpm exec prisma db push
-        env:
-          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
-          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
 
       - name: Install Playwright Browsers
         run: pnpm exec playwright install --with-deps chromium
@@ -62,10 +66,6 @@ jobs:
         run: pnpm test:integration
         env:
           BASE_URL: ""
-          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
-          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
-          BETTER_AUTH_SECRET: "scrollbound-ci-test-secret-2026-very-secure"
-          BETTER_AUTH_URL: "http://localhost:3000"
 
       - name: Upload Playwright Test Report Artifact
         if: failure()

@@ -27,12 +27,14 @@ jobs:
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Configure Ephemeral CI Environment
+        run: |
+          echo "DATABASE_URL=postgresql://postgres@localhost:5432/scrollbound" >> "$GITHUB_ENV"
+          echo "BETTER_AUTH_URL=http://localhost:3000" >> "$GITHUB_ENV"
+          echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
       - name: Generate Prisma Client
         run: pnpm exec prisma generate
 
       - name: Run Backend Logic Unit Tests
         run: pnpm test:unit
-        env:
-          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
-          BETTER_AUTH_SECRET: "scrollbound-ci-test-secret-2026-very-secure"
-          BETTER_AUTH_URL: "http://localhost:3000"
