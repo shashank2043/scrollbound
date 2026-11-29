@@ -1,6 +1,8 @@
 name: Playwright Remote Integration Tests
 
 on:
+  repository_dispatch:
+    types: [vercel.deployment.ready]
   deployment_status:
   workflow_dispatch:
     inputs:
@@ -17,12 +19,22 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
+      actions: read
       contents: read
       deployments: read
+      statuses: write
 
     steps:
+      - name: 'Notify Vercel'
+        if: github.event_name == 'repository_dispatch'
+        uses: 'vercel/repository-dispatch/actions/status@v1'
+        with:
+          name: "Vercel - scrollbound: Playwright Remote & Preview Tests"
+
       - name: Checkout Code
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.client_payload.git.sha || github.sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6
@@ -53,10 +65,13 @@ jobs:
         run: |
           TARGET=""
 
-          # 1. First Choice: Preview URL from manual input or deployment_status event
+          # 1. First Choice: Preview URL from manual input, repository_dispatch, or deployment_status
           if [ -n "${{ inputs.target_url }}" ]; then
             TARGET="${{ inputs.target_url }}"
             echo "1st Choice: Using user-specified Preview URL: $TARGET"
+          elif [ "${{ github.event_name }}" = "repository_dispatch" ] && [ -n "${{ github.event.client_payload.url }}" ]; then
+            TARGET="${{ github.event.client_payload.url }}"
+            echo "1st Choice: Using Vercel repository_dispatch Preview URL: $TARGET"
           elif [ "${{ github.event_name }}" = "deployment_status" ] && [ -n "${{ github.event.deployment_status.target_url }}" ]; then
             TARGET="${{ github.event.deployment_status.target_url }}"
             echo "1st Choice: Using Vercel deployment_status Preview URL: $TARGET"
