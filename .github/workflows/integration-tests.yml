@@ -19,9 +19,10 @@ jobs:
 
     permissions:
       contents: read
+      issues: read
+      pull-requests: read
       deployments: read
       statuses: read
-      pull-requests: read
 
     steps:
       - name: Checkout Code
@@ -45,54 +46,42 @@ jobs:
       - name: Install Playwright Browsers
         run: pnpm exec playwright install --with-deps chromium
 
-      # On Pull Requests, query GitHub CLI (gh api) to wait for Vercel's preview deployment to succeed
+      # On Pull Requests, wait for vercel[bot] to post the preview deployment link on the PR
       - name: Await Vercel Preview Deployment
         if: github.event_name == 'pull_request'
         id: await-vercel
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "Waiting for Vercel deployment to finish..."
-          COMMIT_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          PR_NUMBER="${{ github.event.pull_request.number }}"
           REPO="${{ github.repository }}"
+          PREVIEW_URL=""
+
+          echo "Waiting for Vercel deployment on PR #$PR_NUMBER..."
 
           for i in {1..35}; do
-            echo "Attempt $i/35: Checking Vercel status for commit $COMMIT_SHA..."
+            echo "Attempt $i/35: Checking PR #$PR_NUMBER for Vercel preview comment..."
             
-            # 1. Check commit statuses (Vercel automatically posts commit status with context matching 'Vercel')
-            STATUS_JSON=$(gh api "repos/$REPO/commits/$COMMIT_SHA/status" 2>/dev/null || echo "{}")
-            STATE=$(echo "$STATUS_JSON" | jq -r '.statuses[]? | select(.context | test("Vercel"; "i")) | .state' | head -n 1)
-            TARGET_URL=$(echo "$STATUS_JSON" | jq -r '.statuses[]? | select(.context | test("Vercel"; "i")) | .target_url' | head -n 1)
+            # Fetch all comments on this PR posted by vercel[bot]
+            COMMENTS_JSON=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" 2>/dev/null || echo "[]")
+            COMMENT_BODY=$(echo "$COMMENTS_JSON" | jq -r '.[]? | select(.user.login == "vercel[bot]") | .body' | tail -n 1)
 
-            # 2. If not found in commit status, check GitHub Deployments API
-            if [ -z "$TARGET_URL" ] || [ "$TARGET_URL" = "null" ]; then
-              DEPLOY_ID=$(gh api "repos/$REPO/deployments?sha=$COMMIT_SHA" --jq '.[0].id' 2>/dev/null || echo "")
-              if [ -n "$DEPLOY_ID" ] && [ "$DEPLOY_ID" != "null" ]; then
-                DEPLOY_STATUS_JSON=$(gh api "repos/$REPO/deployments/$DEPLOY_ID/statuses" 2>/dev/null || echo "[]")
-                STATE=$(echo "$DEPLOY_STATUS_JSON" | jq -r '.[0].state // empty')
-                TARGET_URL=$(echo "$DEPLOY_STATUS_JSON" | jq -r '.[0].environment_url // .[0].target_url // empty')
+            if [ -n "$COMMENT_BODY" ] && [ "$COMMENT_BODY" != "null" ]; then
+              # Extract the actual application preview URL (https://*.vercel.app)
+              FOUND_URL=$(echo "$COMMENT_BODY" | grep -oE 'https://[a-zA-Z0-9.-]+\.vercel\.app' | grep -v 'vercel\.com' | head -n 1)
+              
+              if [ -n "$FOUND_URL" ]; then
+                PREVIEW_URL="$FOUND_URL"
+                echo "url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
+                echo "Successfully found Vercel Preview URL: $PREVIEW_URL"
+                exit 0
               fi
-            fi
-
-            echo "Current state: '$STATE', URL: '$TARGET_URL'"
-
-            if [ "$STATE" = "success" ] && [ -n "$TARGET_URL" ] && [ "$TARGET_URL" != "null" ]; then
-              # Strip any query parameters or trailing paths if present to get origin base URL
-              CLEAN_URL=$(echo "$TARGET_URL" | sed -E 's/\?.*$//' | sed -E 's/\/+$//')
-              echo "url=$CLEAN_URL" >> "$GITHUB_OUTPUT"
-              echo "Preview deployment is ready: $CLEAN_URL"
-              exit 0
-            fi
-
-            if [ "$STATE" = "error" ] || [ "$STATE" = "failure" ]; then
-              echo "Vercel deployment failed on Vercel side."
-              exit 1
             fi
 
             sleep 10
           done
 
-          echo "Timeout waiting for Vercel deployment."
+          echo "Timeout: Vercel preview comment did not appear within 5 minutes."
           exit 1
 
       - name: Determine Target Base URL
