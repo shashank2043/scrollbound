@@ -1,6 +1,7 @@
 name: Playwright Local Integration Tests
 
 on:
+  repository_dispatch:
   pull_request:
     branches: [main]
   push:
@@ -13,7 +14,9 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
+      actions: read
       contents: read
+      statuses: write
 
     services:
       postgres:
@@ -31,8 +34,16 @@ jobs:
           --health-retries 5
 
     steps:
+      - name: 'notify vercel'
+        if: github.event_name == 'repository_dispatch'
+        uses: 'vercel/repository-dispatch/actions/status@v1'
+        with:
+          name: Vercel - scrollbound: Playwright Integration & E2E Tests
+
       - name: Checkout Code
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.client_payload.git.sha || github.sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6

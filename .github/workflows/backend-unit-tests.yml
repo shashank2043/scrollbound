@@ -1,6 +1,7 @@
 name: Backend Unit Tests
 
 on:
+  repository_dispatch:
   push:
     branches: [ main, sync-improvements ]
   pull_request:
@@ -11,9 +12,22 @@ jobs:
     name: Backend Logic Unit Tests
     runs-on: ubuntu-latest
 
+    permissions:
+      actions: read
+      contents: read
+      statuses: write
+
     steps:
+      - name: 'notify vercel'
+        if: github.event_name == 'repository_dispatch'
+        uses: 'vercel/repository-dispatch/actions/status@v1'
+        with:
+          name: Vercel - scrollbound: Backend Logic Unit Tests
+
       - name: Checkout Code
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.client_payload.git.sha || github.sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6
