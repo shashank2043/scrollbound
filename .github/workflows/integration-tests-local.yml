@@ -15,6 +15,21 @@ jobs:
     permissions:
       contents: read
 
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: scrollbound
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -34,6 +49,12 @@ jobs:
       - name: Generate Prisma Client
         run: pnpm exec prisma generate
 
+      - name: Push Prisma Schema to Test Database
+        run: pnpm exec prisma db push
+        env:
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
+
       - name: Install Playwright Browsers
         run: pnpm exec playwright install --with-deps chromium
 
@@ -42,6 +63,7 @@ jobs:
         env:
           BASE_URL: ""
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
           BETTER_AUTH_SECRET: "scrollbound-ci-test-secret-2026-very-secure"
           BETTER_AUTH_URL: "http://localhost:3000"
 
