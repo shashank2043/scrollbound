@@ -34,6 +34,7 @@ export const viewport: Viewport = {
 import { AuthProvider } from '@/context/AuthContext';
 import { AuthModal } from '@/components/AuthModal';
 import { SyncFailureModal } from '@/components/SyncFailureModal';
+import { Analytics } from '@vercel/analytics/next';
 
 export default function RootLayout({
   children,
@@ -82,6 +83,7 @@ export default function RootLayout({
           <AuthModal />
           <SyncFailureModal />
         </AuthProvider>
+        <Analytics />
       </body>
     </html>
   );
