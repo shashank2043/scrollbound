@@ -1,20 +1,17 @@
-name: Playwright Integration Tests
+name: Playwright Remote Integration Tests
 
 on:
-  # Runs automatically on Pull Requests to main to protect production
-  pull_request:
-    branches: [main]
-  # Allows manual runs from GitHub Actions UI with custom target URL
   workflow_dispatch:
     inputs:
       target_url:
-        description: 'Target Deployment URL to test (leave blank to use TEST_BASE_URL secret or local PR build)'
+        description: 'Remote Deployment URL to test (defaults to production or TEST_BASE_URL secret)'
         required: false
+        default: 'https://scrollbound-blond.vercel.app'
         type: string
 
 jobs:
-  integration-tests:
-    name: Playwright Integration & E2E Tests
+  remote-tests:
+    name: Playwright Remote & Preview Tests
     runs-on: ubuntu-latest
 
     permissions:
@@ -42,24 +39,20 @@ jobs:
       - name: Install Playwright Browsers
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Determine Target Base URL
-        id: determine-url
+      - name: Determine Target Remote URL
+        id: target
         run: |
-          if [ -n "${{ inputs.target_url }}" ]; then
-            echo "URL=${{ inputs.target_url }}" >> "$GITHUB_OUTPUT"
-            echo "Testing User-Specified URL: ${{ inputs.target_url }}"
-          elif [ -n "${{ secrets.TEST_BASE_URL }}" ]; then
-            echo "URL=${{ secrets.TEST_BASE_URL }}" >> "$GITHUB_OUTPUT"
-            echo "Testing Secret TEST_BASE_URL"
-          else
-            echo "URL=" >> "$GITHUB_OUTPUT"
-            echo "No external URL supplied; Playwright will test this PR build directly on local server"
+          TARGET="${{ inputs.target_url }}"
+          if [ -z "$TARGET" ]; then
+            TARGET="${{ secrets.TEST_BASE_URL || 'https://scrollbound-blond.vercel.app' }}"
           fi
+          echo "URL=$TARGET" >> "$GITHUB_OUTPUT"
+          echo "Testing Remote Deployment URL: $TARGET"
 
-      - name: Run Playwright Integration Tests
+      - name: Run Playwright Tests (Remote Deployment)
         run: pnpm test:integration
         env:
-          BASE_URL: ${{ steps.determine-url.outputs.URL }}
+          BASE_URL: ${{ steps.target.outputs.URL }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/scrollbound"
           BETTER_AUTH_SECRET: "scrollbound-ci-test-secret-2026-very-secure"
@@ -69,6 +62,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-remote-report
           path: playwright-report/
           retention-days: 7
