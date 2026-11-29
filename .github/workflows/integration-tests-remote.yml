@@ -1,21 +1,24 @@
 name: Playwright Remote Integration Tests
 
 on:
+  deployment_status:
   workflow_dispatch:
     inputs:
       target_url:
-        description: 'Remote Deployment URL to test (defaults to production or TEST_BASE_URL secret)'
+        description: 'Vercel Preview URL to test (leave blank to check deployment status or fallback to secrets)'
         required: false
-        default: 'https://scrollbound-blond.vercel.app'
         type: string
 
 jobs:
   remote-tests:
     name: Playwright Remote & Preview Tests
+    # If triggered by deployment_status, only run when deployment succeeded
+    if: github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success'
     runs-on: ubuntu-latest
 
     permissions:
       contents: read
+      deployments: read
 
     steps:
       - name: Checkout Code
@@ -42,12 +45,29 @@ jobs:
       - name: Determine Target Remote URL
         id: target
         run: |
-          TARGET="${{ inputs.target_url }}"
-          if [ -z "$TARGET" ]; then
-            TARGET="${{ secrets.TEST_BASE_URL || 'https://scrollbound-blond.vercel.app' }}"
+          TARGET=""
+
+          # 1. First Choice: Preview URL from manual input or deployment_status event
+          if [ -n "${{ inputs.target_url }}" ]; then
+            TARGET="${{ inputs.target_url }}"
+            echo "1st Choice: Using user-specified Preview URL: $TARGET"
+          elif [ "${{ github.event_name }}" = "deployment_status" ] && [ -n "${{ github.event.deployment_status.target_url }}" ]; then
+            TARGET="${{ github.event.deployment_status.target_url }}"
+            echo "1st Choice: Using Vercel deployment_status Preview URL: $TARGET"
+
+          # 2. Second Choice: Fallback to repository secret TEST_BASE_URL
+          elif [ -n "${{ secrets.TEST_BASE_URL }}" ]; then
+            TARGET="${{ secrets.TEST_BASE_URL }}"
+            echo "2nd Choice: Falling back to secret TEST_BASE_URL: $TARGET"
+
+          # 3. Third Choice: Fallback to production URL https://scrollbound-blond.vercel.app
+          else
+            TARGET="https://scrollbound-blond.vercel.app"
+            echo "3rd Choice: Falling back to default production URL: $TARGET"
           fi
+
           echo "URL=$TARGET" >> "$GITHUB_OUTPUT"
-          echo "Testing Remote Deployment URL: $TARGET"
+          echo "Target Base URL for Playwright: $TARGET"
 
       - name: Run Playwright Tests (Remote Deployment)
         run: pnpm test:integration
