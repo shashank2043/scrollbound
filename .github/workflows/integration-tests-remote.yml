@@ -1,0 +1,90 @@
+name: Playwright Remote Integration Tests
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'Vercel Preview URL to test (leave blank to check deployment status or fallback to secrets)'
+        required: false
+        type: string
+
+jobs:
+  remote-tests:
+    name: Playwright Remote & Preview Tests
+    # If triggered by deployment_status, only run when deployment succeeded
+    if: github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      deployments: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure Ephemeral CI Environment
+        run: |
+          echo "DATABASE_URL=postgresql://postgres@localhost:5432/scrollbound" >> "$GITHUB_ENV"
+          echo "BETTER_AUTH_URL=http://localhost:3000" >> "$GITHUB_ENV"
+          echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: Generate Prisma Client
+        run: pnpm exec prisma generate
+
+      - name: Install Playwright Browsers
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Determine Target Remote URL
+        id: target
+        run: |
+          TARGET=""
+
+          # 1. First Choice: Preview URL from manual input or deployment_status event
+          if [ -n "${{ inputs.target_url }}" ]; then
+            TARGET="${{ inputs.target_url }}"
+            echo "1st Choice: Using user-specified Preview URL: $TARGET"
+          elif [ "${{ github.event_name }}" = "deployment_status" ] && [ -n "${{ github.event.deployment_status.target_url }}" ]; then
+            TARGET="${{ github.event.deployment_status.target_url }}"
+            echo "1st Choice: Using Vercel deployment_status Preview URL: $TARGET"
+
+          # 2. Second Choice: Fallback to repository secret TEST_BASE_URL
+          elif [ -n "${{ secrets.TEST_BASE_URL }}" ]; then
+            TARGET="${{ secrets.TEST_BASE_URL }}"
+            echo "2nd Choice: Falling back to secret TEST_BASE_URL: $TARGET"
+
+          # 3. Third Choice: Fallback to production URL https://scrollbound-blond.vercel.app
+          else
+            TARGET="https://scrollbound-blond.vercel.app"
+            echo "3rd Choice: Falling back to default production URL: $TARGET"
+          fi
+
+          echo "URL=$TARGET" >> "$GITHUB_OUTPUT"
+          echo "Target Base URL for Playwright: $TARGET"
+
+      - name: Run Playwright Tests (Remote Deployment)
+        run: pnpm test:integration
+        env:
+          BASE_URL: ${{ steps.target.outputs.URL }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+
+      - name: Upload Playwright Test Report Artifact
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-remote-report
+          path: playwright-report/
+          retention-days: 7
