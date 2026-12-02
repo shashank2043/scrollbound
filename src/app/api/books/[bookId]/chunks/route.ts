@@ -132,15 +132,27 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Book not found' }, { status: 404 });
     }
 
-    await prisma.chunk.createMany({
-      data: chunks.map((c: { id: string; index: number; blocks: unknown }) => ({
-        id: c.id,
-        bookId,
-        index: c.index,
-        blocks: c.blocks as Prisma.InputJsonValue,
-      })),
-      skipDuplicates: true,
-    });
+    if (book.contentSourceId) {
+      await prisma.contentChunk.createMany({
+        data: chunks.map((c: { id: string; index: number; blocks: unknown }) => ({
+          id: `${book.contentSourceId}:${c.index}`,
+          contentSourceId: book.contentSourceId as string,
+          index: c.index,
+          blocks: c.blocks as Prisma.InputJsonValue,
+        })),
+        skipDuplicates: true,
+      });
+    } else {
+      await prisma.chunk.createMany({
+        data: chunks.map((c: { id: string; index: number; blocks: unknown }) => ({
+          id: c.id,
+          bookId,
+          index: c.index,
+          blocks: c.blocks as Prisma.InputJsonValue,
+        })),
+        skipDuplicates: true,
+      });
+    }
 
     return NextResponse.json({ success: true, count: chunks.length });
   } catch (err: unknown) {

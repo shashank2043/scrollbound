@@ -64,41 +64,41 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const body = await request.json();
-    const { blockId, offset, percent } = body;
+    const blockId = Math.max(0, Math.floor(Number(body.blockId) || 0));
+    const offset = Number.isFinite(Number(body.offset)) ? Number(body.offset) : 0;
+    const percent = Number.isFinite(Number(body.percent))
+      ? Math.min(100, Math.max(0, Number(body.percent)))
+      : 0;
 
     const now = new Date();
 
-    const prog = await prisma.$transaction(async (tx) => {
-      const saved = await tx.progress.upsert({
-        where: {
-          userId_bookId: {
-            userId: user.id,
-            bookId,
-          },
-        },
-        create: {
+    // Sequential upsert + updateMany avoids interactive transaction lock contention on Supavisor (connection_limit=1)
+    const prog = await prisma.progress.upsert({
+      where: {
+        userId_bookId: {
           userId: user.id,
           bookId,
-          blockId: blockId || 0,
-          offset: offset || 0,
-          percent: percent || 0,
-          updatedAt: now,
         },
-        update: {
-          blockId: blockId || 0,
-          offset: offset || 0,
-          percent: percent || 0,
-          updatedAt: now,
-        },
-      });
+      },
+      create: {
+        userId: user.id,
+        bookId,
+        blockId,
+        offset,
+        percent,
+        updatedAt: now,
+      },
+      update: {
+        blockId,
+        offset,
+        percent,
+        updatedAt: now,
+      },
+    });
 
-      // Update book last read timestamp
-      await tx.book.update({
-        where: { id: bookId },
-        data: { lastReadAt: now },
-      });
-
-      return saved;
+    await prisma.book.updateMany({
+      where: { id: bookId, userId: user.id },
+      data: { lastReadAt: now },
     });
 
     return NextResponse.json({

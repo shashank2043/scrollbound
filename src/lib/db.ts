@@ -84,11 +84,14 @@ export function uploadChunksInBackground(
   logStep(`Background upload of ${chunks.length} chunk(s) for ${bookId}`, 'start');
 
   setTimeout(async () => {
-    const BATCH_SIZE = 15;
+    const BATCH_SIZE = 8;
+    const backoffMs = [1000, 2500, 5000];
+    let allSucceeded = true;
+
     for (let i = 0; i < chunks.length; i += BATCH_SIZE) {
       const batch = chunks.slice(i, i + BATCH_SIZE);
       let success = false;
-      for (let attempt = 0; attempt < 2 && !success; attempt++) {
+      for (let attempt = 0; attempt < 3 && !success; attempt++) {
         try {
           const res = await fetch(`/api/books/${bookId}/chunks`, {
             method: 'POST',
@@ -99,22 +102,29 @@ export function uploadChunksInBackground(
           if (res.ok) {
             success = true;
           } else {
-            await new Promise((r) => setTimeout(r, 1000));
+            await new Promise((r) => setTimeout(r, backoffMs[attempt] ?? 2000));
           }
         } catch {
-          await new Promise((r) => setTimeout(r, 1000));
+          await new Promise((r) => setTimeout(r, backoffMs[attempt] ?? 2000));
         }
+      }
+      if (!success) {
+        allSucceeded = false;
       }
     }
     const elapsed = Math.round(performance.now() - t0);
-    logStep(`Background chunk upload for ${bookId}`, 'synced', elapsed);
+    logStep(
+      `Background chunk upload for ${bookId}`,
+      allSucceeded ? 'synced' : 'failed',
+      elapsed
+    );
   }, 10);
 }
 
 /**
  * Core Book Save Function (wrapped with AOP logging)
  */
-async function saveBookCore(book: Book, chunks: Chunk[]): Promise<void> {
+async function saveBookCore(book: Book, chunks: Chunk[]): Promise<Book> {
   // 1. Update local cached books immediately
   const existing = getCachedBooks().filter((b) => b.id !== book.id);
   existing.unshift(book);
@@ -130,7 +140,8 @@ async function saveBookCore(book: Book, chunks: Chunk[]): Promise<void> {
     }
   }
 
-  const BATCH_SIZE = 15;
+  const hadExistingContentSource = Boolean(book.contentSourceId);
+  const BATCH_SIZE = 8;
   const initialChunks = chunks.slice(0, BATCH_SIZE);
   const remainingChunks = chunks.slice(BATCH_SIZE);
 
@@ -143,7 +154,7 @@ async function saveBookCore(book: Book, chunks: Chunk[]): Promise<void> {
       title: book.title,
       blockCount: book.blockCount,
       chunkCount: book.chunkCount,
-      chunks: book.contentSourceId ? [] : initialChunks,
+      chunks: hadExistingContentSource ? [] : initialChunks,
       parentId: book.parentId,
       chapterIndex: book.chapterIndex,
       chapterTitle: book.chapterTitle,
@@ -163,10 +174,20 @@ async function saveBookCore(book: Book, chunks: Chunk[]): Promise<void> {
     throw new Error(data.error || 'Failed to save book to database.');
   }
 
-  // 4. Background upload remaining chunks without blocking the UI (only if NOT deduplicated)
-  if (!book.contentSourceId && remainingChunks.length > 0) {
-    uploadChunksInBackground(book.id, remainingChunks);
+  const resData = await res.json().catch(() => ({}));
+  const savedBook: Book = resData.book || book;
+
+  // Update local cache with server-resolved metadata (e.g. contentSourceId)
+  const refreshed = getCachedBooks().filter((b) => b.id !== savedBook.id);
+  refreshed.unshift(savedBook);
+  setCachedBooks(refreshed);
+
+  // 4. Background upload remaining chunks without blocking the UI (only if NOT already backed by an existing ContentSource)
+  if (!hadExistingContentSource && remainingChunks.length > 0) {
+    uploadChunksInBackground(savedBook.id, remainingChunks);
   }
+
+  return savedBook;
 }
 
 /**
@@ -264,15 +285,55 @@ export async function saveChapteredNovel(
       : [];
 
   // 1. Save parent book container (seeds ContentSource if needed)
-  await saveBook(parentBook, parentChunks);
+  const savedParent = await saveBook(parentBook, parentChunks);
+  const resolvedSourceId = savedParent.contentSourceId || contentSourceId || null;
 
-  // 2. Save each chapter book in order (reuses ContentSource with 0 new chunk rows)
+  parentBook.contentSourceId = resolvedSourceId;
   for (const item of chapters) {
-    await saveBook(item.book, item.chunks);
+    item.book.contentSourceId = resolvedSourceId;
+  }
+
+  // Pre-cache all chapter books & chunks locally
+  const updatedCache = getCachedBooks().filter(
+    (b) => b.id !== parentBook.id && b.parentId !== parentBook.id
+  );
+  updatedCache.unshift(savedParent, ...chapters.map((c) => c.book));
+  setCachedBooks(updatedCache);
+
+  for (const item of chapters) {
+    for (const c of item.chunks) {
+      chunkMemoryCache.set(`${item.book.id}:${c.index}`, c);
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.setItem(`scrollbound_chunk_${item.book.id}_${c.index}`, JSON.stringify(c));
+        } catch {}
+      }
+    }
+  }
+
+  // 2. Bulk-create all chapter book rows in batches (0 new chunk rows when ContentSource is set)
+  const CHAPTER_BATCH_SIZE = 100;
+  for (let i = 0; i < chapters.length; i += CHAPTER_BATCH_SIZE) {
+    const slice = chapters.slice(i, i + CHAPTER_BATCH_SIZE);
+    const batchRes = await fetch('/api/books/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chapters: slice.map((item) => ({
+          ...item.book,
+          chunks: resolvedSourceId ? [] : item.chunks,
+        })),
+      }),
+    });
+
+    if (!batchRes.ok) {
+      const errData = await batchRes.json().catch(() => ({}));
+      throw new Error(errData.error || 'Failed to save chapter records to database.');
+    }
   }
 
   return {
-    parent: parentBook,
+    parent: savedParent,
     chapters: chapters.map((c) => c.book),
   };
 }

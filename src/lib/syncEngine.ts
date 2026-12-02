@@ -257,9 +257,120 @@ async function retrySingleActionDirectly(actionId: string): Promise<boolean> {
 }
 
 /**
- * Foreground Retry: executed when user clicks "Retry in Foreground"
- * Reports progress (stage and percentage) for visual feedback
+ * Foreground Retry (Flush All): executed when user clicks "Retry in Foreground" in SyncFailureModal.
+ * Behaves like "Sync Now" by retrying ALL pending & failed actions in the outbox,
+ * while reporting progress (stage and percentage) for visual feedback.
  */
+export async function retryAllPendingInForeground(
+  triggerActionId?: string,
+  onProgress?: (progress: { stage: string; percent: number }) => void
+): Promise<{ success: boolean; syncedCount: number; error?: string }> {
+  const current = getLocalSyncLog();
+  const allPending = current.filter((e) => e.status === 'pending' || e.status === 'failed');
+
+  if (triggerActionId && !allPending.some((e) => e.id === triggerActionId)) {
+    const triggerEntry = current.find((e) => e.id === triggerActionId);
+    if (triggerEntry && triggerEntry.status !== 'synced') {
+      allPending.push(triggerEntry);
+    }
+  }
+
+  if (allPending.length === 0) {
+    onProgress?.({ stage: 'All actions already synchronized!', percent: 100 });
+    return { success: true, syncedCount: 0 };
+  }
+
+  // Coalesce multiple pending UPDATE_PROGRESS entries for the same bookId to send only the latest position
+  const latestProgressByBook = new Map<string, SyncLogEntry>();
+  const actionsToSend: SyncLogEntry[] = [];
+  for (const entry of allPending) {
+    if (entry.action === 'UPDATE_PROGRESS' && entry.payload?.bookId) {
+      latestProgressByBook.set(entry.payload.bookId, entry);
+    } else {
+      actionsToSend.push(entry);
+    }
+  }
+  for (const latestProg of latestProgressByBook.values()) {
+    actionsToSend.push(latestProg);
+  }
+
+  onProgress?.({ stage: 'Connecting to cloud database...', percent: 20 });
+  const t0 = performance.now();
+
+  try {
+    onProgress?.({
+      stage: `Uploading ${allPending.length} pending action(s) to cloud...`,
+      percent: 60,
+    });
+
+    const res = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actions: actionsToSend }),
+      keepalive: true,
+    });
+
+    const elapsed = Math.round(performance.now() - t0);
+
+    if (res.ok) {
+      onProgress?.({ stage: 'All pending actions synchronized!', percent: 100 });
+      const latestLog = getLocalSyncLog();
+      const flushedIds = new Set(allPending.map((p) => p.id));
+      for (const entry of latestLog) {
+        if (flushedIds.has(entry.id)) {
+          entry.status = 'synced';
+          entry.durationMs = elapsed;
+          entry.error = undefined;
+        }
+      }
+      saveLocalSyncLog(latestLog);
+      logStep(`Foreground retry synced ${allPending.length} action(s)`, 'synced', elapsed);
+      return { success: true, syncedCount: allPending.length };
+    } else if (res.status === 401) {
+      const errorMsg = 'Please log in to synchronize your local actions with the cloud.';
+      const latestLog = getLocalSyncLog();
+      const pendingIds = new Set(allPending.map((p) => p.id));
+      for (const entry of latestLog) {
+        if (pendingIds.has(entry.id)) {
+          entry.status = 'pending';
+          entry.error = 'Waiting for login (Unauthenticated)';
+        }
+      }
+      saveLocalSyncLog(latestLog);
+      logStep(`Foreground retry skipped (${allPending.length} actions waiting for login)`, 'retry');
+      return { success: false, syncedCount: 0, error: errorMsg };
+    } else {
+      const errorMsg = `Server returned HTTP ${res.status}`;
+      const latestLog = getLocalSyncLog();
+      const pendingIds = new Set(allPending.map((p) => p.id));
+      for (const entry of latestLog) {
+        if (pendingIds.has(entry.id)) {
+          entry.status = 'failed';
+          entry.error = errorMsg;
+          entry.durationMs = elapsed;
+        }
+      }
+      saveLocalSyncLog(latestLog);
+      logStep(`Foreground retry failed for ${allPending.length} action(s)`, 'failed', elapsed, errorMsg);
+      return { success: false, syncedCount: 0, error: errorMsg };
+    }
+  } catch (err: unknown) {
+    const elapsed = Math.round(performance.now() - t0);
+    const msg = err instanceof Error ? err.message : String(err);
+    const latestLog = getLocalSyncLog();
+    const pendingIds = new Set(allPending.map((p) => p.id));
+    for (const entry of latestLog) {
+      if (pendingIds.has(entry.id)) {
+        entry.status = 'failed';
+        entry.error = msg;
+        entry.durationMs = elapsed;
+      }
+    }
+    saveLocalSyncLog(latestLog);
+    logStep(`Foreground retry error for ${allPending.length} action(s)`, 'failed', elapsed, msg);
+    return { success: false, syncedCount: 0, error: msg };
+  }
+}
 export async function retryActionInForeground(
   actionId: string,
   onProgress?: (progress: { stage: string; percent: number }) => void

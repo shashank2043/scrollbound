@@ -223,4 +223,27 @@ describe('Chapter Detection Engine', () => {
     assert.strictEqual(suggestions[3].startBlockIndex, 6);
     assert.strictEqual(suggestions[3].endBlockIndex, 7);
   });
+
+  it('respects explicit mode: "keyword" even when pdfOutline is provided', () => {
+    const blocksWithPages: Block[] = [
+      { id: 0, type: 'heading', text: 'Part 1: Dawn', pageNumber: 1 },
+      { id: 1, type: 'paragraph', text: 'Opening scene.', pageNumber: 1 },
+      { id: 2, type: 'heading', text: 'Part 2: Dusk', pageNumber: 2 },
+      { id: 3, type: 'paragraph', text: 'Closing scene.', pageNumber: 2 },
+    ];
+
+    const outline: PdfOutlineItem[] = [
+      { title: 'Outline Only Entry', pageNumber: 1 },
+    ];
+
+    const keywordSuggestions = detectChapters(blocksWithPages, {
+      mode: 'keyword',
+      keyword: 'Part',
+      pdfOutline: outline,
+    });
+
+    assert.strictEqual(keywordSuggestions.length, 2);
+    assert.strictEqual(keywordSuggestions[0].title, 'Part 1: Dawn');
+    assert.strictEqual(keywordSuggestions[1].title, 'Part 2: Dusk');
+  });
 });
