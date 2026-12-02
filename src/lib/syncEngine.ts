@@ -28,6 +28,43 @@ export const SYNC_LOG_STORAGE_KEY = 'scrollbound_sync_log_v1';
 export const MAX_SYNC_LOG_ENTRIES = 50;
 
 /**
+ * Active background auto-retry timers keyed by sync action ID,
+ * allowing superseded failed progress retries to be cancelled immediately.
+ */
+const activeRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function cancelScheduledRetry(actionId: string): void {
+  const timer = activeRetryTimers.get(actionId);
+  if (timer) {
+    clearTimeout(timer);
+    activeRetryTimers.delete(actionId);
+  }
+}
+
+/**
+ * Deduplicate pending/failed actions before sending to /api/sync:
+ * keeps only the latest UPDATE_PROGRESS per bookId so stale positions are never replayed.
+ */
+function coalesceActionsForSync(entries: SyncLogEntry[]): SyncLogEntry[] {
+  const latestProgressByBook = new Map<string, SyncLogEntry>();
+  const coalesced: SyncLogEntry[] = [];
+
+  for (const entry of entries) {
+    if (entry.action === 'UPDATE_PROGRESS' && entry.payload?.bookId) {
+      latestProgressByBook.set(entry.payload.bookId, entry);
+    } else {
+      coalesced.push(entry);
+    }
+  }
+
+  for (const latestProg of latestProgressByBook.values()) {
+    coalesced.push(latestProg);
+  }
+
+  return coalesced;
+}
+
+/**
  * Terminal failure event subscription for UI modals
  */
 type TerminalFailureListener = (entry: SyncLogEntry) => void;
@@ -145,7 +182,35 @@ export function recordSyncAction(
     retryCount: 0,
   };
 
-  const current = getLocalSyncLog();
+  let current = getLocalSyncLog();
+
+  // Smart progress upload: if a newer UPDATE_PROGRESS arrives for the same bookId,
+  // drop any earlier failed UPDATE_PROGRESS entries in the retry queue for that bookId
+  // and cancel their pending auto-retry timers so only the latest progress is uploaded.
+  if (action === 'UPDATE_PROGRESS' && payload?.bookId) {
+    let droppedCount = 0;
+    current = current.filter((existing) => {
+      const isSupersededFailedProgress =
+        existing.action === 'UPDATE_PROGRESS' &&
+        existing.status === 'failed' &&
+        existing.payload?.bookId === payload.bookId;
+
+      if (isSupersededFailedProgress) {
+        cancelScheduledRetry(existing.id);
+        droppedCount++;
+        return false;
+      }
+      return true;
+    });
+
+    if (droppedCount > 0) {
+      logStep(
+        `Dropped ${droppedCount} superseded failed progress retry for book [${payload.bookId}]`,
+        'reconcile'
+      );
+    }
+  }
+
   current.push(entry);
   saveLocalSyncLog(current);
 
@@ -172,6 +237,7 @@ export function markSyncActionStatus(
   if (error) current[index].error = error;
 
   if (status === 'synced') {
+    cancelScheduledRetry(id);
     saveLocalSyncLog(current);
     return;
   }
@@ -201,9 +267,11 @@ export function markSyncActionStatus(
       'retry'
     );
 
-    setTimeout(() => {
+    cancelScheduledRetry(updatedEntry.id);
+    const timer = setTimeout(() => {
       retrySingleActionDirectly(updatedEntry.id);
     }, delay);
+    activeRetryTimers.set(updatedEntry.id, timer);
   } else {
     // Failed more than 3 times: trigger terminal failure modal!
     logStep(
@@ -220,6 +288,7 @@ export function markSyncActionStatus(
  * Retry a single action directly in the background (used by the 3 automatic tries)
  */
 async function retrySingleActionDirectly(actionId: string): Promise<boolean> {
+  activeRetryTimers.delete(actionId);
   const current = getLocalSyncLog();
   const entry = current.find((e) => e.id === actionId);
   if (!entry || entry.status === 'synced') return true;
@@ -257,9 +326,108 @@ async function retrySingleActionDirectly(actionId: string): Promise<boolean> {
 }
 
 /**
- * Foreground Retry: executed when user clicks "Retry in Foreground"
- * Reports progress (stage and percentage) for visual feedback
+ * Foreground Retry (Flush All): executed when user clicks "Retry in Foreground" in SyncFailureModal.
+ * Behaves like "Sync Now" by retrying ALL pending & failed actions in the outbox,
+ * while reporting progress (stage and percentage) for visual feedback.
  */
+export async function retryAllPendingInForeground(
+  triggerActionId?: string,
+  onProgress?: (progress: { stage: string; percent: number }) => void
+): Promise<{ success: boolean; syncedCount: number; error?: string }> {
+  const current = getLocalSyncLog();
+  const allPending = current.filter((e) => e.status === 'pending' || e.status === 'failed');
+
+  if (triggerActionId && !allPending.some((e) => e.id === triggerActionId)) {
+    const triggerEntry = current.find((e) => e.id === triggerActionId);
+    if (triggerEntry && triggerEntry.status !== 'synced') {
+      allPending.push(triggerEntry);
+    }
+  }
+
+  if (allPending.length === 0) {
+    onProgress?.({ stage: 'All actions already synchronized!', percent: 100 });
+    return { success: true, syncedCount: 0 };
+  }
+
+  const actionsToSend = coalesceActionsForSync(allPending);
+
+  onProgress?.({ stage: 'Connecting to cloud database...', percent: 20 });
+  const t0 = performance.now();
+
+  try {
+    onProgress?.({
+      stage: `Uploading ${allPending.length} pending action(s) to cloud...`,
+      percent: 60,
+    });
+
+    const res = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actions: actionsToSend }),
+      keepalive: true,
+    });
+
+    const elapsed = Math.round(performance.now() - t0);
+
+    if (res.ok) {
+      onProgress?.({ stage: 'All pending actions synchronized!', percent: 100 });
+      const latestLog = getLocalSyncLog();
+      const flushedIds = new Set(allPending.map((p) => p.id));
+      for (const entry of latestLog) {
+        if (flushedIds.has(entry.id)) {
+          entry.status = 'synced';
+          entry.durationMs = elapsed;
+          entry.error = undefined;
+        }
+      }
+      saveLocalSyncLog(latestLog);
+      logStep(`Foreground retry synced ${allPending.length} action(s)`, 'synced', elapsed);
+      return { success: true, syncedCount: allPending.length };
+    } else if (res.status === 401) {
+      const errorMsg = 'Please log in to synchronize your local actions with the cloud.';
+      const latestLog = getLocalSyncLog();
+      const pendingIds = new Set(allPending.map((p) => p.id));
+      for (const entry of latestLog) {
+        if (pendingIds.has(entry.id)) {
+          entry.status = 'pending';
+          entry.error = 'Waiting for login (Unauthenticated)';
+        }
+      }
+      saveLocalSyncLog(latestLog);
+      logStep(`Foreground retry skipped (${allPending.length} actions waiting for login)`, 'retry');
+      return { success: false, syncedCount: 0, error: errorMsg };
+    } else {
+      const errorMsg = `Server returned HTTP ${res.status}`;
+      const latestLog = getLocalSyncLog();
+      const pendingIds = new Set(allPending.map((p) => p.id));
+      for (const entry of latestLog) {
+        if (pendingIds.has(entry.id)) {
+          entry.status = 'failed';
+          entry.error = errorMsg;
+          entry.durationMs = elapsed;
+        }
+      }
+      saveLocalSyncLog(latestLog);
+      logStep(`Foreground retry failed for ${allPending.length} action(s)`, 'failed', elapsed, errorMsg);
+      return { success: false, syncedCount: 0, error: errorMsg };
+    }
+  } catch (err: unknown) {
+    const elapsed = Math.round(performance.now() - t0);
+    const msg = err instanceof Error ? err.message : String(err);
+    const latestLog = getLocalSyncLog();
+    const pendingIds = new Set(allPending.map((p) => p.id));
+    for (const entry of latestLog) {
+      if (pendingIds.has(entry.id)) {
+        entry.status = 'failed';
+        entry.error = msg;
+        entry.durationMs = elapsed;
+      }
+    }
+    saveLocalSyncLog(latestLog);
+    logStep(`Foreground retry error for ${allPending.length} action(s)`, 'failed', elapsed, msg);
+    return { success: false, syncedCount: 0, error: msg };
+  }
+}
 export async function retryActionInForeground(
   actionId: string,
   onProgress?: (progress: { stage: string; percent: number }) => void
@@ -492,6 +660,8 @@ export async function flushPendingSyncQueue(): Promise<{
     return { syncedCount: 0, remainingPending: 0 };
   }
 
+  const actionsToSend = coalesceActionsForSync(pending);
+
   const startTime = performance.now();
   logStep(`Flushing ${pending.length} pending action(s)`, 'start');
 
@@ -500,7 +670,7 @@ export async function flushPendingSyncQueue(): Promise<{
     const res = await fetch('/api/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actions: pending }),
+      body: JSON.stringify({ actions: actionsToSend }),
       keepalive: true,
     });
 

@@ -12,6 +12,7 @@ export interface ChapterDetectionOptions {
   keyword?: string;
   minBlocksPerChapter?: number;
   pdfOutline?: PdfOutlineItem[];
+  mode?: 'auto' | 'outline' | 'keyword';
 }
 
 function escapeRegExp(str: string): string {
@@ -50,10 +51,14 @@ export function detectChapters(
 ): ChapterSuggestion[] {
   if (!blocks || blocks.length === 0) return [];
 
-  const { keyword, minBlocksPerChapter = 1, pdfOutline } = options;
+  const { keyword, minBlocksPerChapter = 1, pdfOutline, mode = 'auto' } = options;
+  const userKeyword = keyword?.trim();
 
-  // 1. If PDF Document Outline is provided, use outline metadata to detect exact chapter boundaries
-  if (pdfOutline && pdfOutline.length > 0) {
+  // 1. If PDF Document Outline is selected (or auto mode without explicit keyword), use outline metadata
+  const shouldUseOutline =
+    mode === 'outline' || (mode === 'auto' && !userKeyword && pdfOutline && pdfOutline.length > 0);
+
+  if (shouldUseOutline && pdfOutline && pdfOutline.length > 0) {
     const outlineStarts: { blockIndex: number; title: string }[] = [];
 
     for (const item of pdfOutline) {
@@ -151,9 +156,20 @@ export function detectChapters(
 
       return recalculateBoundaries(suggestions, blocks.length);
     }
-  }
 
-  const userKeyword = keyword?.trim();
+    // If user explicitly chose outline mode and no entries matched, return single Full Novel
+    if (mode === 'outline') {
+      return [
+        {
+          id: 'chap_full_novel',
+          title: 'Full Novel',
+          startBlockIndex: 0,
+          endBlockIndex: blocks.length,
+          previewSnippet: blocks[0]?.text.slice(0, 100) || '',
+        },
+      ];
+    }
+  }
 
   // Build custom regex if keyword is supplied
   let customRegex: RegExp | null = null;
@@ -363,7 +379,7 @@ export function splitBlockIntoTwo(
   ].map((b, idx) => ({ ...b, id: idx }));
 
   // Shift existing chapter suggestions that start after blockIndex
-  let updatedSuggestions = suggestions.map((s) => {
+  const updatedSuggestions = suggestions.map((s) => {
     if (s.startBlockIndex > blockIndex) {
       return { ...s, startBlockIndex: s.startBlockIndex + 1 };
     }

@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   BookOpen,
   Split,
-  Plus,
   Trash2,
   Scissors,
   Search,
@@ -16,12 +15,11 @@ import {
   Check,
   RotateCcw,
   Sliders,
-  ArrowRight,
   SeparatorHorizontal,
   Zap,
   AlertTriangle,
 } from 'lucide-react';
-import { Block } from '../lib/types';
+import { Block, PdfOutlineItem } from '../lib/types';
 import {
   ChapterSuggestion,
   detectChapters,
@@ -32,6 +30,7 @@ import {
 interface ChapterSplitReviewProps {
   blocks: Block[];
   initialSuggestions: ChapterSuggestion[];
+  pdfOutline?: PdfOutlineItem[];
   onConfirmSingle: (blocks: Block[]) => void;
   onConfirmSplit: (suggestions: ChapterSuggestion[], blocks: Block[]) => void;
   onBack: () => void;
@@ -40,11 +39,16 @@ interface ChapterSplitReviewProps {
 export function ChapterSplitReview({
   blocks: initialBlocks,
   initialSuggestions,
+  pdfOutline = [],
   onConfirmSingle,
   onConfirmSplit,
   onBack,
 }: ChapterSplitReviewProps) {
+  const hasOutline = pdfOutline.length > 0;
   const [splitMode, setSplitMode] = useState<'single' | 'split'>('split');
+  const [autoSplitMethod, setAutoSplitMethod] = useState<'outline' | 'keyword'>(
+    hasOutline ? 'outline' : 'keyword'
+  );
   const [viewTab, setViewTab] = useState<'visual' | 'outline'>('visual');
   const [rescanKeyword, setRescanKeyword] = useState('');
   const [blocks, setBlocks] = useState<Block[]>(initialBlocks);
@@ -124,6 +128,25 @@ export function ChapterSplitReview({
     return map;
   }, [suggestions]);
 
+  const jumpToBlock = useCallback((targetBlockIndex: number) => {
+    const clamped = Math.max(0, Math.min(blocks.length - 1, targetBlockIndex));
+    // Center the target in the visible window
+    const newStart = Math.max(
+      0,
+      Math.min(blocks.length - WINDOW_SIZE, clamped - Math.floor(WINDOW_SIZE / 3))
+    );
+    setWindowStart(newStart);
+    setTargetedBlockId(clamped);
+
+    // Scroll to the element after render
+    setTimeout(() => {
+      const el = document.getElementById(`split-block-${clamped}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 50);
+  }, [blocks.length, WINDOW_SIZE]);
+
   // Search logic across all blocks
   useEffect(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -145,7 +168,7 @@ export function ChapterSplitReview({
     if (matches.length > 0) {
       jumpToBlock(matches[0]);
     }
-  }, [searchQuery, blocks]);
+  }, [searchQuery, blocks, jumpToBlock]);
 
   const handleNextMatch = () => {
     if (searchMatches.length === 0) return;
@@ -162,25 +185,6 @@ export function ChapterSplitReview({
     jumpToBlock(searchMatches[prevIdx]);
   };
 
-  const jumpToBlock = (targetBlockIndex: number) => {
-    const clamped = Math.max(0, Math.min(blocks.length - 1, targetBlockIndex));
-    // Center the target in the visible window
-    const newStart = Math.max(
-      0,
-      Math.min(blocks.length - WINDOW_SIZE, clamped - Math.floor(WINDOW_SIZE / 3))
-    );
-    setWindowStart(newStart);
-    setTargetedBlockId(clamped);
-
-    // Scroll to the element after render
-    setTimeout(() => {
-      const el = document.getElementById(`split-block-${clamped}`);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 50);
-  };
-
   const handleJumpToChapter = (chapterId: string) => {
     const found = suggestions.find((s) => s.id === chapterId);
     if (found) {
@@ -190,9 +194,26 @@ export function ChapterSplitReview({
     }
   };
 
-  const handleRescan = () => {
-    const updated = detectChapters(blocks, { keyword: rescanKeyword.trim() });
+  const handleRescan = (overrideKeyword?: string) => {
+    const kw = (overrideKeyword !== undefined ? overrideKeyword : rescanKeyword).trim();
+    setAutoSplitMethod('keyword');
+    const updated = detectChapters(blocks, {
+      mode: 'keyword',
+      keyword: kw,
+    });
     setSuggestions(updated);
+    setSelectedChapterId(updated[0]?.id || null);
+  };
+
+  const handleSplitByOutline = () => {
+    if (!hasOutline) return;
+    setAutoSplitMethod('outline');
+    const updated = detectChapters(blocks, {
+      mode: 'outline',
+      pdfOutline,
+    });
+    setSuggestions(updated);
+    setSelectedChapterId(updated[0]?.id || null);
   };
 
   const handleTitleChange = (id: string, newTitle: string) => {
@@ -389,6 +410,90 @@ export function ChapterSplitReview({
         </div>
       ) : (
         <div className="flex flex-col flex-1 min-h-0 space-y-3">
+          {/* Auto-Split Strategy Selector: Built-in Document Outline vs Custom Keyword */}
+          <div className="p-2.5 sm:p-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] space-y-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider opacity-60 flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-amber-500" />
+                <span>Auto-Split Method</span>
+              </span>
+              <div className="flex items-center gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={handleSplitByOutline}
+                  disabled={!hasOutline}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition flex items-center gap-1.5 ${
+                    !hasOutline
+                      ? 'opacity-40 cursor-not-allowed border-black/10 dark:border-white/10'
+                      : autoSplitMethod === 'outline'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs cursor-pointer'
+                      : 'border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer'
+                  }`}
+                  title={
+                    hasOutline
+                      ? `Use the PDF's built-in Table of Contents (${pdfOutline.length} entries)`
+                      : 'This PDF has no embedded Document Outline / Table of Contents'
+                  }
+                >
+                  <List className="w-3 h-3" />
+                  <span>
+                    Document Outline {hasOutline ? `(${pdfOutline.length})` : '(None)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoSplitMethod('keyword')}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                    autoSplitMethod === 'keyword'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <Search className="w-3 h-3" />
+                  <span>By Keyword</span>
+                </button>
+              </div>
+            </div>
+
+            {autoSplitMethod === 'keyword' && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={rescanKeyword}
+                  onChange={(e) => setRescanKeyword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleRescan();
+                  }}
+                  placeholder="Enter split keyword (e.g. Chapter, Part, Act, Episode) or leave blank for default..."
+                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <div className="flex items-center gap-1">
+                  {['Chapter', 'Part', 'Act', 'Section'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setRescanKeyword(preset);
+                        handleRescan(preset);
+                      }}
+                      className="px-2 py-1 rounded-md text-[10px] font-medium border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRescan()}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition shadow-sm shrink-0 cursor-pointer flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Auto-Split</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           {/* Sub-Tabs: Visual Content Splitter vs Chapter Outline */}
           <div className="flex items-center justify-between border-b border-black/10 dark:border-white/10 pb-2 shrink-0">
             <div className="flex items-center gap-2">
@@ -923,7 +1028,7 @@ export function ChapterSplitReview({
                   />
                   <button
                     type="button"
-                    onClick={handleRescan}
+                    onClick={() => handleRescan()}
                     className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition shadow-sm shrink-0 cursor-pointer flex items-center gap-1"
                   >
                     <RotateCcw className="w-3 h-3" />

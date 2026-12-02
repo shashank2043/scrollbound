@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { X, FileText, BookOpen, Globe, AlertTriangle, Check } from 'lucide-react';
 import { extractPdfBlocks, ExtractProgress } from '../lib/pdf/extract';
 import { saveBook, saveChapteredNovel, createChunksFromBlocks } from '../lib/db';
-import { Book, Block } from '../lib/types';
+import { Book, Block, PdfOutlineItem } from '../lib/types';
 import { useAuth } from '../context/AuthContext';
 import { isAdmin } from '../lib/admin';
 import { CircularProgress } from './CircularProgress';
@@ -44,6 +44,7 @@ export function AddBookModal({
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<'upload' | 'review'>('upload');
   const [extractedBlocks, setExtractedBlocks] = useState<Block[] | null>(null);
+  const [pdfOutline, setPdfOutline] = useState<PdfOutlineItem[]>([]);
   const [contentHash, setContentHash] = useState<string | null>(null);
   const [initialSuggestions, setInitialSuggestions] = useState<ChapterSuggestion[]>([]);
   const [duplicateWarning, setDuplicateWarning] = useState<{
@@ -91,6 +92,7 @@ export function AddBookModal({
 
       setContentHash(hash);
       setExtractedBlocks(blocks);
+      setPdfOutline(outline || []);
       setInitialSuggestions(suggestions);
       setIsProcessing(false);
       setStep('review');
@@ -416,6 +418,7 @@ export function AddBookModal({
               <ChapterSplitReview
                 blocks={extractedBlocks}
                 initialSuggestions={initialSuggestions}
+                pdfOutline={pdfOutline}
                 onConfirmSingle={handleConfirmSingle}
                 onConfirmSplit={handleConfirmSplit}
                 onBack={() => setStep('upload')}

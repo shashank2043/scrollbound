@@ -1,6 +1,13 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Settings & Sync API Integration Contracts', () => {
+test.describe('Settings, Auth, & Sync API Integration Contracts', () => {
+  test('GET /api/auth/me returns null user without session', async ({ request }) => {
+    const response = await request.get('/api/auth/me');
+    expect(response.status()).toBe(200);
+    const data = await response.json();
+    expect(data.user).toBeNull();
+  });
+
   test('GET /api/sync returns 401 Unauthorized without session', async ({ request }) => {
     const response = await request.get('/api/sync');
     expect(response.status()).toBe(401);
@@ -34,6 +41,11 @@ test.describe('Settings & Sync API Integration Contracts', () => {
 
   test('GET /api/auth/profile returns 401 Unauthorized without session', async ({ request }) => {
     const response = await request.get('/api/auth/profile');
+    expect(response.status()).toBe(401);
+  });
+
+  test('DELETE /api/auth/profile returns 401 Unauthorized without session', async ({ request }) => {
+    const response = await request.delete('/api/auth/profile');
     expect(response.status()).toBe(401);
   });
 

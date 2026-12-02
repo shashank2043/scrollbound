@@ -98,7 +98,7 @@ export function useProgress(bookId: string, totalBlocks: number) {
       }
       debounceTimerRef.current = setTimeout(() => {
         flushProgress();
-      }, 500);
+      }, 1200);
     },
     [bookId, totalBlocks, flushProgress]
   );

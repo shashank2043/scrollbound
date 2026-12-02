@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { computeBlocksContentHashSync } from '../../src/lib/contentHash';
+import { computeBlocksContentHashSync } from '../../src/lib/contentHashServer';
 import { POST as checkDuplicatePost } from '../../src/app/api/books/check-duplicate/route';
 import { prisma } from '../../src/lib/prisma';
 

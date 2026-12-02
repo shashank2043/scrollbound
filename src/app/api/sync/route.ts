@@ -32,7 +32,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const serverStart = performance.now();
   try {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser(request);
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -51,6 +51,26 @@ export async function POST(request: Request) {
         switch (action) {
           case 'UPDATE_PROGRESS': {
             if (payload && payload.bookId) {
+              const targetExists = await prisma.book.findFirst({
+                where: {
+                  id: payload.bookId,
+                  OR: [{ userId: user.id }, { isPublic: true }],
+                },
+                select: { id: true },
+              });
+              if (!targetExists) {
+                break;
+              }
+              const blockId = Math.max(0, Math.floor(Number(payload.blockId) || 0));
+              const offset = Number.isFinite(Number(payload.offset)) ? Number(payload.offset) : 0;
+              const percent = Number.isFinite(Number(payload.percent))
+                ? Math.min(100, Math.max(0, Number(payload.percent)))
+                : 0;
+              const updatedAtMs = Number(payload.updatedAt);
+              const updatedAt = Number.isFinite(updatedAtMs) && updatedAtMs > 0
+                ? new Date(updatedAtMs)
+                : new Date();
+
               await prisma.progress.upsert({
                 where: {
                   userId_bookId: {
@@ -59,19 +79,24 @@ export async function POST(request: Request) {
                   },
                 },
                 update: {
-                  blockId: payload.blockId,
-                  offset: payload.offset,
-                  percent: payload.percent,
-                  updatedAt: new Date(payload.updatedAt || Date.now()),
+                  blockId,
+                  offset,
+                  percent,
+                  updatedAt,
                 },
                 create: {
                   userId: user.id,
                   bookId: payload.bookId,
-                  blockId: payload.blockId,
-                  offset: payload.offset,
-                  percent: payload.percent,
-                  updatedAt: new Date(payload.updatedAt || Date.now()),
+                  blockId,
+                  offset,
+                  percent,
+                  updatedAt,
                 },
+              });
+
+              await prisma.book.updateMany({
+                where: { id: payload.bookId, userId: user.id },
+                data: { lastReadAt: updatedAt },
               });
             }
             break;

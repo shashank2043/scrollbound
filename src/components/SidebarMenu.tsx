@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { isAdmin } from '../lib/admin';
+import packageJson from '../../package.json';
 
 interface SidebarMenuProps {
   isOpen: boolean;
@@ -335,7 +336,7 @@ export function SidebarMenu({
 
         {/* Sidebar Footer */}
         <div className="p-3 border-t border-black/10 dark:border-white/10 shrink-0 text-center text-[10px] opacity-50">
-          Scrollbound Novel Reader • v0.1.0
+          Scrollbound Novel Reader • v{packageJson.version}
         </div>
       </aside>
     </>

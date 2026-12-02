@@ -81,4 +81,23 @@ describe('Sync Engine & Outbox State Machine', () => {
     // Reset auth lock
     setSyncAuthStatus(false);
   });
+
+  it('drops superseded failed UPDATE_PROGRESS for the same bookId when new progress arrives', () => {
+    saveLocalSyncLog([]);
+
+    // 1. Record a failed progress for book-A and another failed progress for book-B
+    const failedBookA = recordSyncAction('UPDATE_PROGRESS', { bookId: 'book-A', blockId: 10 }, 'failed', 'HTTP 500');
+    const failedBookB = recordSyncAction('UPDATE_PROGRESS', { bookId: 'book-B', blockId: 5 }, 'failed', 'HTTP 500');
+
+    assert.strictEqual(getLocalSyncLog().length, 2);
+
+    // 2. New progress arrives for book-A
+    const newerBookA = recordSyncAction('UPDATE_PROGRESS', { bookId: 'book-A', blockId: 25 }, 'pending');
+
+    const log = getLocalSyncLog();
+    assert.strictEqual(log.length, 2, 'Old failed progress for book-A should be dropped');
+    assert.strictEqual(log.some((e) => e.id === failedBookA.id), false, 'Superseded failed book-A entry must be removed');
+    assert.strictEqual(log.some((e) => e.id === failedBookB.id), true, 'Failed entry for book-B must remain');
+    assert.strictEqual(log.some((e) => e.id === newerBookA.id && e.payload.blockId === 25), true);
+  });
 });

@@ -5,7 +5,8 @@ import { AlertTriangle, Check, RefreshCw } from 'lucide-react';
 import {
   SyncLogEntry,
   subscribeTerminalFailure,
-  retryActionInForeground,
+  retryAllPendingInForeground,
+  getPendingSyncActions,
   rollbackLocalAction,
 } from '../lib/syncEngine';
 import { CircularProgress } from './CircularProgress';
@@ -18,11 +19,13 @@ export function SyncFailureModal() {
   const [retryError, setRetryError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
   const [isDiscarding, setIsDiscarding] = useState(false);
+  const [pendingCount, setPendingCount] = useState(1);
 
   useEffect(() => {
     // Subscribe to terminal sync failures (failed 3+ automatic tries)
     const unsubscribe = subscribeTerminalFailure((entry) => {
       setFailedAction(entry);
+      setPendingCount(Math.max(1, getPendingSyncActions().length));
       setIsRetrying(false);
       setIsSuccess(false);
       setRetryError(null);
@@ -85,7 +88,7 @@ export function SyncFailureModal() {
     setRetryStage('Initiating connection...');
     setRetryPercent(15);
 
-    const result = await retryActionInForeground(failedAction.id, (p) => {
+    const result = await retryAllPendingInForeground(failedAction.id, (p) => {
       setRetryStage(p.stage);
       setRetryPercent(p.percent);
     });
@@ -145,6 +148,11 @@ export function SyncFailureModal() {
             </div>
             <div className="text-[11px] opacity-70">
               Tried 3 automatic background retries without reaching the cloud database.
+              {pendingCount > 1 && (
+                <span className="block mt-1 font-semibold text-amber-600 dark:text-amber-400">
+                  {pendingCount} total pending/failed actions in queue — retrying will sync all of them.
+                </span>
+              )}
             </div>
             {failedAction.error && (
               <div className="text-[10px] font-mono text-red-500 dark:text-red-400 pt-1 truncate">
