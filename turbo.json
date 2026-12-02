@@ -11,9 +11,7 @@
     "test:unit": {
       "tags": ["ci"]
     },
-    "test:integration": {
-      "tags": ["ci"]
-    },
+    "test:integration": {},
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],

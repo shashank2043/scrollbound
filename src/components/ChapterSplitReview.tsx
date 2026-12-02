@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   BookOpen,
   Split,
-  Plus,
   Trash2,
   Scissors,
   Search,
@@ -16,7 +15,6 @@ import {
   Check,
   RotateCcw,
   Sliders,
-  ArrowRight,
   SeparatorHorizontal,
   Zap,
   AlertTriangle,
@@ -130,6 +128,25 @@ export function ChapterSplitReview({
     return map;
   }, [suggestions]);
 
+  const jumpToBlock = useCallback((targetBlockIndex: number) => {
+    const clamped = Math.max(0, Math.min(blocks.length - 1, targetBlockIndex));
+    // Center the target in the visible window
+    const newStart = Math.max(
+      0,
+      Math.min(blocks.length - WINDOW_SIZE, clamped - Math.floor(WINDOW_SIZE / 3))
+    );
+    setWindowStart(newStart);
+    setTargetedBlockId(clamped);
+
+    // Scroll to the element after render
+    setTimeout(() => {
+      const el = document.getElementById(`split-block-${clamped}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 50);
+  }, [blocks.length, WINDOW_SIZE]);
+
   // Search logic across all blocks
   useEffect(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -151,7 +168,7 @@ export function ChapterSplitReview({
     if (matches.length > 0) {
       jumpToBlock(matches[0]);
     }
-  }, [searchQuery, blocks]);
+  }, [searchQuery, blocks, jumpToBlock]);
 
   const handleNextMatch = () => {
     if (searchMatches.length === 0) return;
@@ -166,25 +183,6 @@ export function ChapterSplitReview({
       (activeMatchIndex - 1 + searchMatches.length) % searchMatches.length;
     setActiveMatchIndex(prevIdx);
     jumpToBlock(searchMatches[prevIdx]);
-  };
-
-  const jumpToBlock = (targetBlockIndex: number) => {
-    const clamped = Math.max(0, Math.min(blocks.length - 1, targetBlockIndex));
-    // Center the target in the visible window
-    const newStart = Math.max(
-      0,
-      Math.min(blocks.length - WINDOW_SIZE, clamped - Math.floor(WINDOW_SIZE / 3))
-    );
-    setWindowStart(newStart);
-    setTargetedBlockId(clamped);
-
-    // Scroll to the element after render
-    setTimeout(() => {
-      const el = document.getElementById(`split-block-${clamped}`);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 50);
   };
 
   const handleJumpToChapter = (chapterId: string) => {

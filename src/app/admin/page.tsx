@@ -28,6 +28,11 @@ export default function AdminDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [activeTab, setActiveTab] = useState<'users' | 'books' | 'activity'>('users');
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, [data]);
 
   const fetchStats = useCallback(async () => {
     setIsLoading(true);
@@ -121,8 +126,9 @@ export default function AdminDashboardPage() {
 
   const formatRelativeTime = (isoStr?: string | null) => {
     if (!isoStr) return 'Never';
+    if (nowMs === null) return formatDate(isoStr);
     try {
-      const ms = Date.now() - new Date(isoStr).getTime();
+      const ms = nowMs - new Date(isoStr).getTime();
       const mins = Math.floor(ms / 60000);
       if (mins < 1) return 'Just now';
       if (mins < 60) return `${mins}m ago`;

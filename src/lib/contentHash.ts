@@ -23,16 +23,3 @@ export async function computeBlocksContentHash(blocks: { text: string }[]): Prom
     return createHash('sha256').update(normalized, 'utf8').digest('hex');
   }
 }
-
-/**
- * Synchronous hash computation for Node.js test suites and backend tasks
- */
-export function computeBlocksContentHashSync(blocks: { text: string }[]): string {
-  if (!blocks || blocks.length === 0) return '';
-  const normalized = blocks
-    .map((b) => b.text.trim().toLowerCase())
-    .filter((t) => t.length > 0)
-    .join('\n');
-  const { createHash } = require('crypto');
-  return createHash('sha256').update(normalized, 'utf8').digest('hex');
-}

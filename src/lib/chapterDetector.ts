@@ -379,7 +379,7 @@ export function splitBlockIntoTwo(
   ].map((b, idx) => ({ ...b, id: idx }));
 
   // Shift existing chapter suggestions that start after blockIndex
-  let updatedSuggestions = suggestions.map((s) => {
+  const updatedSuggestions = suggestions.map((s) => {
     if (s.startBlockIndex > blockIndex) {
       return { ...s, startBlockIndex: s.startBlockIndex + 1 };
     }
