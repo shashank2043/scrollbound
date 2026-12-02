@@ -28,6 +28,43 @@ export const SYNC_LOG_STORAGE_KEY = 'scrollbound_sync_log_v1';
 export const MAX_SYNC_LOG_ENTRIES = 50;
 
 /**
+ * Active background auto-retry timers keyed by sync action ID,
+ * allowing superseded failed progress retries to be cancelled immediately.
+ */
+const activeRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function cancelScheduledRetry(actionId: string): void {
+  const timer = activeRetryTimers.get(actionId);
+  if (timer) {
+    clearTimeout(timer);
+    activeRetryTimers.delete(actionId);
+  }
+}
+
+/**
+ * Deduplicate pending/failed actions before sending to /api/sync:
+ * keeps only the latest UPDATE_PROGRESS per bookId so stale positions are never replayed.
+ */
+function coalesceActionsForSync(entries: SyncLogEntry[]): SyncLogEntry[] {
+  const latestProgressByBook = new Map<string, SyncLogEntry>();
+  const coalesced: SyncLogEntry[] = [];
+
+  for (const entry of entries) {
+    if (entry.action === 'UPDATE_PROGRESS' && entry.payload?.bookId) {
+      latestProgressByBook.set(entry.payload.bookId, entry);
+    } else {
+      coalesced.push(entry);
+    }
+  }
+
+  for (const latestProg of latestProgressByBook.values()) {
+    coalesced.push(latestProg);
+  }
+
+  return coalesced;
+}
+
+/**
  * Terminal failure event subscription for UI modals
  */
 type TerminalFailureListener = (entry: SyncLogEntry) => void;
@@ -145,7 +182,35 @@ export function recordSyncAction(
     retryCount: 0,
   };
 
-  const current = getLocalSyncLog();
+  let current = getLocalSyncLog();
+
+  // Smart progress upload: if a newer UPDATE_PROGRESS arrives for the same bookId,
+  // drop any earlier failed UPDATE_PROGRESS entries in the retry queue for that bookId
+  // and cancel their pending auto-retry timers so only the latest progress is uploaded.
+  if (action === 'UPDATE_PROGRESS' && payload?.bookId) {
+    let droppedCount = 0;
+    current = current.filter((existing) => {
+      const isSupersededFailedProgress =
+        existing.action === 'UPDATE_PROGRESS' &&
+        existing.status === 'failed' &&
+        existing.payload?.bookId === payload.bookId;
+
+      if (isSupersededFailedProgress) {
+        cancelScheduledRetry(existing.id);
+        droppedCount++;
+        return false;
+      }
+      return true;
+    });
+
+    if (droppedCount > 0) {
+      logStep(
+        `Dropped ${droppedCount} superseded failed progress retry for book [${payload.bookId}]`,
+        'reconcile'
+      );
+    }
+  }
+
   current.push(entry);
   saveLocalSyncLog(current);
 
@@ -172,6 +237,7 @@ export function markSyncActionStatus(
   if (error) current[index].error = error;
 
   if (status === 'synced') {
+    cancelScheduledRetry(id);
     saveLocalSyncLog(current);
     return;
   }
@@ -201,9 +267,11 @@ export function markSyncActionStatus(
       'retry'
     );
 
-    setTimeout(() => {
+    cancelScheduledRetry(updatedEntry.id);
+    const timer = setTimeout(() => {
       retrySingleActionDirectly(updatedEntry.id);
     }, delay);
+    activeRetryTimers.set(updatedEntry.id, timer);
   } else {
     // Failed more than 3 times: trigger terminal failure modal!
     logStep(
@@ -220,6 +288,7 @@ export function markSyncActionStatus(
  * Retry a single action directly in the background (used by the 3 automatic tries)
  */
 async function retrySingleActionDirectly(actionId: string): Promise<boolean> {
+  activeRetryTimers.delete(actionId);
   const current = getLocalSyncLog();
   const entry = current.find((e) => e.id === actionId);
   if (!entry || entry.status === 'synced') return true;
@@ -280,19 +349,7 @@ export async function retryAllPendingInForeground(
     return { success: true, syncedCount: 0 };
   }
 
-  // Coalesce multiple pending UPDATE_PROGRESS entries for the same bookId to send only the latest position
-  const latestProgressByBook = new Map<string, SyncLogEntry>();
-  const actionsToSend: SyncLogEntry[] = [];
-  for (const entry of allPending) {
-    if (entry.action === 'UPDATE_PROGRESS' && entry.payload?.bookId) {
-      latestProgressByBook.set(entry.payload.bookId, entry);
-    } else {
-      actionsToSend.push(entry);
-    }
-  }
-  for (const latestProg of latestProgressByBook.values()) {
-    actionsToSend.push(latestProg);
-  }
+  const actionsToSend = coalesceActionsForSync(allPending);
 
   onProgress?.({ stage: 'Connecting to cloud database...', percent: 20 });
   const t0 = performance.now();
@@ -603,6 +660,8 @@ export async function flushPendingSyncQueue(): Promise<{
     return { syncedCount: 0, remainingPending: 0 };
   }
 
+  const actionsToSend = coalesceActionsForSync(pending);
+
   const startTime = performance.now();
   logStep(`Flushing ${pending.length} pending action(s)`, 'start');
 
@@ -611,7 +670,7 @@ export async function flushPendingSyncQueue(): Promise<{
     const res = await fetch('/api/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actions: pending }),
+      body: JSON.stringify({ actions: actionsToSend }),
       keepalive: true,
     });
 
