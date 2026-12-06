@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, use, Suspense } from 'react';
+import React, { useState, useEffect, use, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { BookOpen } from 'lucide-react';
 import { Book, Bookmark } from '../../../lib/types';
+import { useAuth } from '../../../context/AuthContext';
 import {
   getBook,
   getBookmarks,
@@ -20,6 +21,7 @@ import { ReaderToolbar } from '../../../components/ReaderToolbar';
 import { ReaderContent } from '../../../components/ReaderContent';
 import { BookmarksDrawer } from '../../../components/BookmarksDrawer';
 import { SettingsModal } from '../../../components/SettingsModal';
+import { NovelTranslationModal } from '../../../components/NovelTranslationModal';
 import { CircularProgress } from '../../../components/CircularProgress';
 
 interface PageProps {
@@ -48,7 +50,57 @@ function ReaderView({ params }: { params: Promise<{ bookId: string }> }) {
   // Panels
   const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isTranslationModalOpen, setIsTranslationModalOpen] = useState(false);
   const [jumpToBlockId, setJumpToBlockId] = useState<number | null>(null);
+
+  // Translation state
+  const { user } = useAuth();
+  const isOwner = Boolean(user?.isOwner);
+  const [readingLanguage, setReadingLanguage] = useState<'en' | 'te-roman'>('en');
+  const [translationStatus, setTranslationStatus] = useState<string>('NOT_TRANSLATED');
+  const [isTranslationComplete, setIsTranslationComplete] = useState<boolean>(false);
+  const [translatedBlocks, setTranslatedBlocks] = useState<Record<number, string>>({});
+
+  const loadChapterTranslation = useCallback(async () => {
+    if (!book || !user) return;
+    const rootBookId = book.parentId || book.id;
+    try {
+      const res = await fetch(
+        `/api/books/${rootBookId}/chapters/${book.id}/translation`,
+        { credentials: 'include' }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      setTranslationStatus(data.status || 'NOT_TRANSLATED');
+      const complete = Boolean(data.isComplete);
+      setIsTranslationComplete(complete);
+      setTranslatedBlocks(data.translations || {});
+
+      if (complete) {
+        try {
+          const savedLang = localStorage.getItem('scrollbound_reading_language');
+          if (savedLang === 'te-roman') {
+            setReadingLanguage('te-roman');
+          }
+        } catch {}
+      } else {
+        setReadingLanguage('en');
+      }
+    } catch {
+      // Keep original English on network failure
+    }
+  }, [book, user]);
+
+  useEffect(() => {
+    loadChapterTranslation();
+  }, [loadChapterTranslation]);
+
+  const handleChangeReadingLanguage = (lang: 'en' | 'te-roman') => {
+    setReadingLanguage(lang);
+    try {
+      localStorage.setItem('scrollbound_reading_language', lang);
+    } catch {}
+  };
 
   const {
     settings,
@@ -185,6 +237,11 @@ function ReaderView({ params }: { params: Promise<{ bookId: string }> }) {
         totalChapters={book.totalChapters}
         prevBookId={book.prevBookId}
         nextBookId={book.nextBookId}
+        readingLanguage={readingLanguage}
+        isTranslationAvailable={isTranslationComplete}
+        onChangeReadingLanguage={handleChangeReadingLanguage}
+        isOwner={isOwner}
+        onOpenTranslationModal={() => setIsTranslationModalOpen(true)}
         onOpenBookmarks={() => setIsBookmarksOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onLeave={flushProgress}
@@ -197,6 +254,8 @@ function ReaderView({ params }: { params: Promise<{ bookId: string }> }) {
           initialProgress={progress}
           bookmarks={bookmarks}
           settings={settings}
+          readingLanguage={readingLanguage}
+          translatedBlocks={translatedBlocks}
           onPositionChange={updatePosition}
           onToggleBookmark={handleToggleBookmark}
           jumpToBlockId={jumpToBlockId}
@@ -226,6 +285,19 @@ function ReaderView({ params }: { params: Promise<{ bookId: string }> }) {
           onUpdateSettings={updateSettings}
           onAddCustomTheme={addCustomTheme}
           onRemoveCustomTheme={removeCustomTheme}
+        />
+      )}
+
+      {/* Owner-Only Telugu Translation Modal */}
+      {isOwner && isTranslationModalOpen && (
+        <NovelTranslationModal
+          isOpen={isTranslationModalOpen}
+          onClose={() => setIsTranslationModalOpen(false)}
+          bookId={book.parentId || book.id}
+          bookTitle={book.title}
+          currentChapterId={book.id}
+          currentChapterStatus={translationStatus}
+          onChapterTranslated={loadChapterTranslation}
         />
       )}
     </div>

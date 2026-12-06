@@ -11,6 +11,8 @@ interface ReaderContentProps {
   initialProgress: Progress | null;
   bookmarks: Bookmark[];
   settings: ReaderSettings;
+  readingLanguage?: 'en' | 'te-roman';
+  translatedBlocks?: Record<number, string>;
   onPositionChange: (blockId: number, offset: number) => void;
   onToggleBookmark: (blockId: number, text: string) => void;
   jumpToBlockId?: number | null;
@@ -21,6 +23,8 @@ export function ReaderContent({
   book,
   initialProgress,
   bookmarks,
+  readingLanguage = 'en',
+  translatedBlocks,
   onPositionChange,
   onToggleBookmark,
   jumpToBlockId,
@@ -361,6 +365,12 @@ export function ReaderContent({
         {allBlocks.map((block) => {
           const isBookmarked = bookmarkedBlockIds.has(block.id);
           const isActive = activeParagraphId === block.id;
+          const displayText =
+            readingLanguage === 'te-roman' &&
+            translatedBlocks &&
+            typeof translatedBlocks[block.id] === 'string'
+              ? translatedBlocks[block.id]
+              : block.text;
 
           if (block.type === 'heading') {
             return (
@@ -374,7 +384,7 @@ export function ReaderContent({
                 }`}
               >
                 <h2 className="text-xl sm:text-2xl font-bold tracking-tight opacity-95 text-center font-serif break-words">
-                  {block.text}
+                  {displayText}
                 </h2>
 
                 {/* Bookmark trigger on heading (visible on desktop hover or mobile active or bookmarked) */}
@@ -419,7 +429,7 @@ export function ReaderContent({
               }`}
             >
               <p className="text-justify sm:text-left leading-relaxed break-words">
-                {block.text}
+                {displayText}
               </p>
 
               {/* Bookmark indicator / trigger button */}

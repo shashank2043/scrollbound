@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Bookmark, Settings } from 'lucide-react';
+import { Bookmark, Settings, Languages } from 'lucide-react';
 
 interface ReaderToolbarProps {
   title: string;
@@ -13,6 +13,11 @@ interface ReaderToolbarProps {
   totalChapters?: number | null;
   prevBookId?: string | null;
   nextBookId?: string | null;
+  readingLanguage?: 'en' | 'te-roman';
+  isTranslationAvailable?: boolean;
+  onChangeReadingLanguage?: (lang: 'en' | 'te-roman') => void;
+  isOwner?: boolean;
+  onOpenTranslationModal?: () => void;
   onOpenBookmarks: () => void;
   onOpenSettings: () => void;
   onLeave?: () => void;
@@ -27,6 +32,11 @@ export function ReaderToolbar({
   totalChapters,
   prevBookId,
   nextBookId,
+  readingLanguage = 'en',
+  isTranslationAvailable = false,
+  onChangeReadingLanguage,
+  isOwner = false,
+  onOpenTranslationModal,
   onOpenBookmarks,
   onOpenSettings,
   onLeave,
@@ -171,8 +181,61 @@ export function ReaderToolbar({
               )}
             </div>
 
-            {/* Right actions: Bookmarks & Settings */}
+            {/* Right actions: Language toggle, Owner Translate, Bookmarks & Settings */}
             <div className="flex items-center gap-1.5 shrink-0">
+              {isTranslationAvailable && onChangeReadingLanguage && (
+                <div
+                  className="flex items-center rounded-xl border p-0.5 text-[11px] font-semibold"
+                  style={{ borderColor: 'rgba(128, 128, 128, 0.25)' }}
+                  role="group"
+                  aria-label="Reading language"
+                >
+                  <button
+                    onClick={() => onChangeReadingLanguage('en')}
+                    className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                      readingLanguage === 'en'
+                        ? 'text-white shadow-sm'
+                        : 'opacity-70 hover:opacity-100'
+                    }`}
+                    style={
+                      readingLanguage === 'en'
+                        ? { backgroundColor: 'var(--sb-accent, #2563eb)' }
+                        : undefined
+                    }
+                    title="Original English"
+                  >
+                    EN
+                  </button>
+                  <button
+                    onClick={() => onChangeReadingLanguage('te-roman')}
+                    className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                      readingLanguage === 'te-roman'
+                        ? 'text-white shadow-sm'
+                        : 'opacity-70 hover:opacity-100'
+                    }`}
+                    style={
+                      readingLanguage === 'te-roman'
+                        ? { backgroundColor: 'var(--sb-accent, #2563eb)' }
+                        : undefined
+                    }
+                    title="Romanized Telugu"
+                  >
+                    TE
+                  </button>
+                </div>
+              )}
+
+              {isOwner && onOpenTranslationModal && (
+                <button
+                  onClick={onOpenTranslationModal}
+                  className="p-2 rounded-xl text-xs hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+                  title="Telugu Translation (Owner)"
+                  aria-label="Telugu Translation"
+                >
+                  <Languages className="w-4 h-4" />
+                </button>
+              )}
+
               <button
                 onClick={onOpenBookmarks}
                 className="relative p-2 rounded-xl text-xs hover:bg-black/5 dark:hover:bg-white/10 transition flex items-center gap-1"

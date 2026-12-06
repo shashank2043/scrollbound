@@ -9,6 +9,7 @@ export interface AuthUser {
   email: string;
   name: string | null;
   image?: string | null;
+  isOwner?: boolean;
   createdAt?: string | Date;
   settings?: unknown;
   _count?: {

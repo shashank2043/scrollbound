@@ -107,6 +107,9 @@ model Book {
   contentSource ContentSource? @relation(fields: [contentSourceId], references: [id], onDelete: SetNull)
   bookmarks     Bookmark[]
   progress      Progress[]
+  blockTranslations       BlockTranslation[]
+  novelTranslationJobs    NovelTranslationJob[]
+  chapterTranslationTasks ChapterTranslationTask[]
 
   @@index([userId])
   @@index([parentId])
@@ -203,4 +206,110 @@ model CustomTheme {
 
   @@index([userId])
   @@map("custom_themes")
+}
+
+model BlockTranslation {
+  id             String   @id @default(uuid())
+  bookId         String
+  chapterId      String
+  blockId        Int
+  language       String   @default("te-IN")
+  script         String   @default("roman")
+  translatedText String
+  sourceHash     String
+  provider       String   @default("sarvam")
+  model          String   @default("mayura:v1")
+  promptVersion  String   @default("v1-modern-colloquial-roman")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  book           Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([bookId, blockId, language, script, promptVersion])
+  @@index([bookId, language, script, promptVersion])
+  @@index([chapterId])
+  @@map("block_translations")
+}
+
+model NovelTranslationJob {
+  id                String    @id @default(uuid())
+  bookId            String
+  language          String    @default("te-IN")
+  script            String    @default("roman")
+  promptVersion     String    @default("v1-modern-colloquial-roman")
+  status            String    @default("QUEUED")
+  totalChapters     Int       @default(0)
+  completedChapters Int       @default(0)
+  failedChapters    Int       @default(0)
+  totalBlocks       Int       @default(0)
+  translatedBlocks  Int       @default(0)
+  lockedBy          String?
+  leaseExpiresAt    DateTime?
+  createdAt         DateTime  @default(now())
+  startedAt         DateTime?
+  completedAt       DateTime?
+  updatedAt         DateTime  @updatedAt
+  lastError         String?
+
+  book              Book                     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  tasks             ChapterTranslationTask[]
+
+  @@index([bookId, status])
+  @@index([status, leaseExpiresAt])
+  @@map("novel_translation_jobs")
+}
+
+model ChapterTranslationTask {
+  id               String    @id @default(uuid())
+  jobId            String?
+  bookId           String
+  chapterId        String
+  chapterIndex     Int       @default(0)
+  language         String    @default("te-IN")
+  script           String    @default("roman")
+  promptVersion    String    @default("v1-modern-colloquial-roman")
+  status           String    @default("PENDING")
+  totalBlocks      Int       @default(0)
+  totalBatches     Int       @default(0)
+  completedBatches Int       @default(0)
+  translatedBlocks Int       @default(0)
+  failedBatches    Int       @default(0)
+  attempts         Int       @default(0)
+  lockedBy         String?
+  leaseExpiresAt   DateTime?
+  lastError        String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  job              NovelTranslationJob? @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  chapter          Book                 @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  batches          TranslationBatch[]
+
+  @@unique([jobId, chapterId])
+  @@index([chapterId, language, script, promptVersion])
+  @@index([jobId, chapterIndex])
+  @@index([status, leaseExpiresAt])
+  @@map("chapter_translation_tasks")
+}
+
+model TranslationBatch {
+  id             String    @id @default(uuid())
+  taskId         String
+  batchIndex     Int
+  status         String    @default("PENDING")
+  blockIds       Json
+  sourceHash     String
+  attempts       Int       @default(0)
+  lockedBy       String?
+  leaseExpiresAt DateTime?
+  lastError      String?
+  completedAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  task           ChapterTranslationTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, batchIndex])
+  @@index([taskId, status])
+  @@index([status, leaseExpiresAt])
+  @@map("translation_batches")
 }

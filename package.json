@@ -1,6 +1,6 @@
 {
   "name": "scrollbound",
-  "version": "0.24.2",
+  "version": "0.25.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -9,10 +9,11 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "pnpm test:unit",
-    "test:unit": "tsx --test tests/unit/auth-security.test.ts tests/unit/chapter-detector.test.ts tests/unit/content-deduplication.test.ts tests/unit/novel-progress.test.ts tests/unit/reader-chunking.test.ts tests/unit/sync-engine.test.ts tests/unit/theme-contrast.test.ts",
+    "test:unit": "tsx --test tests/unit/auth-security.test.ts tests/unit/chapter-detector.test.ts tests/unit/content-deduplication.test.ts tests/unit/novel-progress.test.ts tests/unit/reader-chunking.test.ts tests/unit/sync-engine.test.ts tests/unit/theme-contrast.test.ts tests/unit/translation.test.ts",
     "test:integration": "playwright test",
     "test:e2e": "playwright test tests/e2e",
     "test:api": "playwright test tests/api",
+    "worker:translate": "tsx scripts/translation-worker.ts",
     "postinstall": "prisma generate",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
