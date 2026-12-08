@@ -1317,13 +1317,3 @@ export async function importAllData(data: ExportData): Promise<void> {
     await saveBook(b, bookChunks);
   }
 }
-
-export async function requestPersistentStorage(): Promise<{
-  isPersisted: boolean;
-  message: string;
-}> {
-  return {
-    isPersisted: true,
-    message: 'Data is securely stored in your local PostgreSQL database.',
-  };
-}

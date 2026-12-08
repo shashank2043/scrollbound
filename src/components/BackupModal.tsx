@@ -2,7 +2,7 @@
 
 import React, { useState, useRef } from 'react';
 import { HardDrive, X } from 'lucide-react';
-import { exportAllData, importAllData, requestPersistentStorage } from '../lib/db';
+import { exportAllData, importAllData } from '../lib/db';
 import { ExportData, ReaderSettings } from '../lib/types';
 
 interface BackupModalProps {
@@ -19,7 +19,6 @@ export function BackupModal({
   onDataImported,
 }: BackupModalProps) {
   const [statusMsg, setStatusMsg] = useState<{ text: string; isError?: boolean } | null>(null);
-  const [isPersisted, setIsPersisted] = useState<boolean | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
@@ -61,15 +60,6 @@ export function BackupModal({
     }
   };
 
-  const handlePersistentStorage = async () => {
-    const res = await requestPersistentStorage();
-    setIsPersisted(res.isPersisted);
-    setStatusMsg({
-      text: res.message,
-      isError: !res.isPersisted && !res.message.includes('already granted'),
-    });
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
       <div
@@ -106,30 +96,6 @@ export function BackupModal({
               {statusMsg.text}
             </div>
           )}
-
-          {/* Persistent storage */}
-          <div className="p-4 rounded-xl border border-black/10 dark:border-white/10 space-y-2 bg-black/5 dark:bg-white/5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-sm">Browser Storage Persistence</span>
-                {isPersisted && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] bg-green-500/20 text-green-600 font-bold">
-                    Persisted
-                  </span>
-                )}
-              </div>
-              <button
-                onClick={handlePersistentStorage}
-                className="px-3 py-1.5 text-xs font-semibold rounded-lg text-white transition shadow"
-                style={{ backgroundColor: 'var(--sb-accent, #2563eb)' }}
-              >
-                Request Persistence
-              </button>
-            </div>
-            <p className="text-xs opacity-70">
-              By default, browsers may clear local storage under low disk space. Requesting persistence ensures your books and bookmarks remain stored permanently.
-            </p>
-          </div>
 
           {/* Export JSON */}
           <div className="p-4 rounded-xl border border-black/10 dark:border-white/10 flex items-center justify-between gap-4">
