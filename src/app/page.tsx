@@ -26,6 +26,7 @@ import { AppendBookModal } from '../components/AppendBookModal';
 import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
 import { SplitBookModal } from '../components/SplitBookModal';
 import { SettingsModal } from '../components/SettingsModal';
+import { SyncSettingsModal } from '../components/SyncSettingsModal';
 import { BackupModal } from '../components/BackupModal';
 import { CircularProgress } from '../components/CircularProgress';
 
@@ -55,6 +56,7 @@ export default function LibraryPage() {
   const [deleteBookTarget, setDeleteBookTarget] = useState<Book | null>(null);
   const [splitBookTarget, setSplitBookTarget] = useState<Book | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSyncSettingsOpen, setIsSyncSettingsOpen] = useState(false);
   const [isBackupOpen, setIsBackupOpen] = useState(false);
 
   const {
@@ -217,6 +219,7 @@ export default function LibraryPage() {
       <LibraryHeader
         onAddBook={() => handleOpenAddBook(activeTab === 'public' && userIsAdmin)}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSyncSettings={() => setIsSyncSettingsOpen(true)}
         onOpenBackup={() => setIsBackupOpen(true)}
         activeTab={activeTab}
         onTabChange={(tab) => setActiveTab(tab)}
@@ -501,6 +504,14 @@ export default function LibraryPage() {
         onUpdateSettings={updateSettings}
         onAddCustomTheme={addCustomTheme}
         onRemoveCustomTheme={removeCustomTheme}
+      />
+
+      {/* Cloud & Local Sync Settings Modal */}
+      <SyncSettingsModal
+        isOpen={isSyncSettingsOpen}
+        onClose={() => setIsSyncSettingsOpen(false)}
+        settings={settings}
+        onUpdateSettings={updateSettings}
       />
 
       {/* Backup and Data Export Modal */}
