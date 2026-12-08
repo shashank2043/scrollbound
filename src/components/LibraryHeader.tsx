@@ -11,6 +11,7 @@ import { SidebarMenu } from './SidebarMenu';
 interface LibraryHeaderProps {
   onAddBook: () => void;
   onOpenSettings: () => void;
+  onOpenSyncSettings: () => void;
   onOpenBackup: () => void;
   activeTab?: 'personal' | 'public';
   onTabChange?: (tab: 'personal' | 'public') => void;
@@ -21,6 +22,7 @@ interface LibraryHeaderProps {
 export function LibraryHeader({
   onAddBook,
   onOpenSettings,
+  onOpenSyncSettings,
   onOpenBackup,
   activeTab = 'personal',
   onTabChange,
@@ -171,6 +173,7 @@ export function LibraryHeader({
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
         onOpenSettings={onOpenSettings}
+        onOpenSyncSettings={onOpenSyncSettings}
         onOpenBackup={onOpenBackup}
         onOpenProfile={() => setIsProfileOpen(true)}
         onAddBook={onAddBook}

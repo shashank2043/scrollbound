@@ -26,6 +26,7 @@ import { AppendBookModal } from '../components/AppendBookModal';
 import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
 import { SplitBookModal } from '../components/SplitBookModal';
 import { SettingsModal } from '../components/SettingsModal';
+import { SyncSettingsModal } from '../components/SyncSettingsModal';
 import { BackupModal } from '../components/BackupModal';
 import { CircularProgress } from '../components/CircularProgress';
 
@@ -41,6 +42,7 @@ export default function LibraryPage() {
   const [books, setBooks] = useState<Book[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, Progress>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isRefreshingPersonal, setIsRefreshingPersonal] = useState<boolean>(false);
 
   // Public Library state
   const [publicBooks, setPublicBooks] = useState<Book[]>([]);
@@ -54,6 +56,7 @@ export default function LibraryPage() {
   const [deleteBookTarget, setDeleteBookTarget] = useState<Book | null>(null);
   const [splitBookTarget, setSplitBookTarget] = useState<Book | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSyncSettingsOpen, setIsSyncSettingsOpen] = useState(false);
   const [isBackupOpen, setIsBackupOpen] = useState(false);
 
   const {
@@ -99,6 +102,7 @@ export default function LibraryPage() {
       return;
     }
 
+    setIsRefreshingPersonal(true);
     try {
       const [fetchedBooks, fetchedProgress] = await Promise.all([
         getAllBooks(),
@@ -110,6 +114,7 @@ export default function LibraryPage() {
       console.error('Error loading library books:', err);
     } finally {
       setIsLoading(false);
+      setIsRefreshingPersonal(false);
     }
   }, [user]);
 
@@ -121,9 +126,24 @@ export default function LibraryPage() {
       loadData();
       loadPublicBooks();
     };
+
+    let lastFocusRefresh = 0;
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastFocusRefresh < 5000) return;
+      lastFocusRefresh = now;
+      loadData();
+      loadPublicBooks();
+    };
+
     window.addEventListener('scrollbound_rollback', handleRollback);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     return () => {
       window.removeEventListener('scrollbound_rollback', handleRollback);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [loadData, loadPublicBooks]);
 
@@ -199,6 +219,7 @@ export default function LibraryPage() {
       <LibraryHeader
         onAddBook={() => handleOpenAddBook(activeTab === 'public' && userIsAdmin)}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSyncSettings={() => setIsSyncSettingsOpen(true)}
         onOpenBackup={() => setIsBackupOpen(true)}
         activeTab={activeTab}
         onTabChange={(tab) => setActiveTab(tab)}
@@ -385,6 +406,17 @@ export default function LibraryPage() {
                   <h2 className="text-lg font-semibold tracking-tight opacity-80">
                     Your Novels ({books.filter((b) => !b.parentId).length})
                   </h2>
+                  <button
+                    type="button"
+                    onClick={() => loadData()}
+                    disabled={isRefreshingPersonal}
+                    className="p-2 sm:px-3 sm:py-2 text-xs font-medium rounded-xl border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5 transition flex items-center gap-1.5"
+                    title="Refresh My Library"
+                    aria-label="Refresh My Library"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingPersonal ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">Refresh</span>
+                  </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                   {books
@@ -472,6 +504,14 @@ export default function LibraryPage() {
         onUpdateSettings={updateSettings}
         onAddCustomTheme={addCustomTheme}
         onRemoveCustomTheme={removeCustomTheme}
+      />
+
+      {/* Cloud & Local Sync Settings Modal */}
+      <SyncSettingsModal
+        isOpen={isSyncSettingsOpen}
+        onClose={() => setIsSyncSettingsOpen(false)}
+        settings={settings}
+        onUpdateSettings={updateSettings}
       />
 
       {/* Backup and Data Export Modal */}

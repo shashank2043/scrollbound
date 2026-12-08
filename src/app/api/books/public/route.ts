@@ -78,10 +78,13 @@ export async function GET(request?: Request) {
       };
     });
 
-    return NextResponse.json({
-      books: formattedBooks,
-      progressMap,
-    });
+    return NextResponse.json(
+      {
+        books: formattedBooks,
+        progressMap,
+      },
+      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+    );
   } catch (err: unknown) {
     if (isNextControlFlowError(err)) {
       throw err;

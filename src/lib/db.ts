@@ -772,7 +772,7 @@ export async function getAllBooks(): Promise<Book[]> {
   const cached = getCachedBooks();
 
   try {
-    const res = await fetch('/api/books');
+    const res = await fetch('/api/books', { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.books)) {
@@ -795,7 +795,7 @@ export async function getAllProgress(): Promise<Record<string, Progress>> {
   const cached = getCachedProgressMap();
 
   try {
-    const res = await fetch('/api/books');
+    const res = await fetch('/api/books', { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       if (data.progressMap) {
@@ -816,7 +816,7 @@ export async function getPublicBooks(): Promise<{
   progressMap: Record<string, Progress>;
 }> {
   try {
-    const res = await fetch('/api/books/public');
+    const res = await fetch('/api/books/public', { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       return {
@@ -1316,14 +1316,4 @@ export async function importAllData(data: ExportData): Promise<void> {
     const bookChunks = data.chunks?.filter((c) => c.bookId === b.id) || [];
     await saveBook(b, bookChunks);
   }
-}
-
-export async function requestPersistentStorage(): Promise<{
-  isPersisted: boolean;
-  message: string;
-}> {
-  return {
-    isPersisted: true,
-    message: 'Data is securely stored in your local PostgreSQL database.',
-  };
 }

@@ -8,6 +8,7 @@ import {
   BookOpen,
   Globe,
   Settings,
+  RefreshCw,
   HardDrive,
   Plus,
   BarChart3,
@@ -25,6 +26,7 @@ interface SidebarMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenSettings: () => void;
+  onOpenSyncSettings: () => void;
   onOpenBackup: () => void;
   onOpenProfile: () => void;
   onAddBook: () => void;
@@ -38,6 +40,7 @@ export function SidebarMenu({
   isOpen,
   onClose,
   onOpenSettings,
+  onOpenSyncSettings,
   onOpenBackup,
   onOpenProfile,
   onAddBook,
@@ -305,6 +308,18 @@ export function SidebarMenu({
               >
                 <Settings className="w-4 h-4 text-blue-500" />
                 <span>Appearance & Themes</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSyncSettings();
+                }}
+                className="w-full flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition opacity-80 hover:opacity-100 text-left"
+              >
+                <RefreshCw className="w-4 h-4 text-sky-500" />
+                <span>Cloud & Local Sync</span>
               </button>
 
               <button

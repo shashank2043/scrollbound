@@ -156,7 +156,7 @@ test.describe('Sync Engine Retries, Smart Progress Deduplication, & SyncFailureM
     expect(remainingPending).toHaveLength(0);
   });
 
-  test('SettingsModal Sync Now button flushes all pending/failed actions in outbox', async ({
+  test('SyncSettingsModal Sync Now button flushes all pending/failed actions in outbox', async ({
     page,
   }) => {
     let flushedCount = 0;
@@ -210,14 +210,14 @@ test.describe('Sync Engine Retries, Smart Progress Deduplication, & SyncFailureM
       );
     });
 
-    // Open Settings Modal via Sidebar
+    // Open Cloud & Local Sync Modal via Sidebar
     await page.getByRole('button', { name: 'Open sidebar menu' }).click();
     await page
       .getByRole('complementary', { name: 'Sidebar Navigation Menu' })
-      .getByRole('button', { name: /appearance & themes/i })
+      .getByRole('button', { name: /cloud & local sync/i })
       .click();
 
-    await expect(page.getByRole('heading', { name: /Appearance & Typography/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Cloud & Local Sync/i })).toBeVisible();
 
     const syncNowBtn = page.getByRole('button', { name: /Sync Now/i });
     await expect(syncNowBtn).toBeVisible();
