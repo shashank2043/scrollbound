@@ -1,9 +1,11 @@
 {
   "name": "scrollbound",
-  "version": "0.24.4",
+  "version": "0.24.5",
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:dev": "dotenv -e .env.dev -- next dev",
+    "dev:prod": "dotenv -e .env.prod -- next dev",
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
@@ -15,8 +17,12 @@
     "test:api": "playwright test tests/api",
     "postinstall": "prisma generate",
     "db:push": "prisma db push",
+    "db:push:dev": "dotenv -e .env.dev -- prisma db push",
+    "db:push:prod": "dotenv -e .env.prod -- prisma db push",
     "db:generate": "prisma generate",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "db:studio:dev": "dotenv -e .env.dev -- prisma studio",
+    "db:studio:prod": "dotenv -e .env.prod -- prisma studio"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -38,6 +44,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "dotenv-cli": "^11.1.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "prisma": "^6.19.3",
