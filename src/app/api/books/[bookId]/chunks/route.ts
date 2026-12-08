@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { Prisma } from '@prisma/client';
+import { isNextControlFlowError } from '@/lib/nextError';
 
 interface RouteContext {
   params: Promise<{ bookId: string }>;
@@ -22,6 +23,9 @@ export async function GET(request: Request, context: RouteContext) {
             id: bookId,
             isPublic: true,
           },
+      include: {
+        contentSource: true,
+      },
     });
 
     if (!book) {
@@ -34,7 +38,7 @@ export async function GET(request: Request, context: RouteContext) {
     if (book.contentSourceId) {
       const CHUNK_SIZE = 50;
       const startBlock = book.startBlockIndex ?? 0;
-      const totalAvailable = (book as any).contentSource?.totalBlocks ?? (startBlock + book.blockCount);
+      const totalAvailable = book.contentSource?.totalBlocks ?? (startBlock + book.blockCount);
       const endBlock = book.endBlockIndex ?? totalAvailable;
       const totalChapterBlocks = Math.max(0, endBlock - startBlock);
       const chunkCount = Math.ceil(totalChapterBlocks / CHUNK_SIZE);
@@ -58,11 +62,20 @@ export async function GET(request: Request, context: RouteContext) {
         orderBy: { index: 'asc' },
       });
 
-      const gatheredBlocks: any[] = [];
+      const masterChunkMap = new Map<number, unknown[]>();
       for (const mc of masterChunks) {
         if (Array.isArray(mc.blocks)) {
-          gatheredBlocks.push(...mc.blocks);
+          masterChunkMap.set(mc.index, mc.blocks);
         }
+      }
+
+      const gatheredBlocks: unknown[] = [];
+      for (const neededIdx of neededIndices) {
+        const blocks = masterChunkMap.get(neededIdx);
+        if (!blocks) {
+          return NextResponse.json({ chunks: [], error: 'Incomplete content chunks' }, { status: 404 });
+        }
+        gatheredBlocks.push(...blocks);
       }
 
       const firstMasterBlockAbs = masterStartIdx * CHUNK_SIZE;
@@ -104,6 +117,9 @@ export async function GET(request: Request, context: RouteContext) {
       })),
     });
   } catch (err: unknown) {
+    if (isNextControlFlowError(err)) {
+      throw err;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: msg }, { status: 500 });
   }
@@ -156,6 +172,9 @@ export async function POST(request: Request, context: RouteContext) {
 
     return NextResponse.json({ success: true, count: chunks.length });
   } catch (err: unknown) {
+    if (isNextControlFlowError(err)) {
+      throw err;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: msg }, { status: 500 });
   }

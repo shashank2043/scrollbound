@@ -31,6 +31,7 @@ export function ReaderContent({
   const [minChunkIdx, setMinChunkIdx] = useState<number>(0);
   const [maxChunkIdx, setMaxChunkIdx] = useState<number>(0);
   const [isLoadingChunk, setIsLoadingChunk] = useState<boolean>(false);
+  const [chunkError, setChunkError] = useState<string | null>(null);
 
   // Track if restoration is complete
   const targetBlockId = initialProgress?.blockId ?? 0;
@@ -44,6 +45,8 @@ export function ReaderContent({
   const bottomSentinelRef = useRef<HTMLDivElement>(null);
   const topSentinelRef = useRef<HTMLDivElement>(null);
   const isRestoringRef = useRef<boolean>(false);
+  const isLoadingRef = useRef<boolean>(false);
+  const loadedBookKeyRef = useRef<string | null>(null);
 
   // Disable automatic browser scroll restoration to prevent scroll position clobbering
   useEffect(() => {
@@ -56,53 +59,61 @@ export function ReaderContent({
   const bookmarkedBlockIds = new Set(bookmarks.map((b) => b.blockId));
 
   // 1. Initial chunk loading based on targetBlockId
-  useEffect(() => {
-    let isMounted = true;
+  const loadInitialChunks = useCallback(async (blockIdForInit: number) => {
+    const maxChunk = Math.max(0, book.chunkCount - 1);
     const initialChunk = Math.min(
-      book.chunkCount - 1,
-      Math.max(0, Math.floor(targetBlockId / CHUNK_SIZE))
+      maxChunk,
+      Math.max(0, Math.floor(blockIdForInit / CHUNK_SIZE))
     );
 
-    async function loadInitial() {
-      setIsLoadingChunk(true);
-      const newMap = new Map<number, Block[]>();
+    isLoadingRef.current = true;
+    setIsLoadingChunk(true);
+    setChunkError(null);
+    const newMap = new Map<number, Block[]>();
 
-      // Load surrounding chunks:
-      // If near beginning, start at 0. Otherwise load 2 chunks before up to 1 chunk after
-      const maxToLoad = Math.min(book.chunkCount - 1, initialChunk + 1);
-      const fromChunk = initialChunk <= 10 ? 0 : Math.max(0, initialChunk - 2);
+    // Load surrounding chunks:
+    // If near beginning, start at 0. Otherwise load 2 chunks before up to 1 chunk after
+    const maxToLoad = Math.min(maxChunk, initialChunk + 1);
+    const fromChunk = initialChunk <= 10 ? 0 : Math.max(0, initialChunk - 2);
 
-      const promises: Promise<Chunk | undefined>[] = [];
-      for (let c = fromChunk; c <= maxToLoad; c++) {
-        promises.push(getChunk(book.id, c));
-      }
-
-      const results = await Promise.all(promises);
-      if (!isMounted) return;
-
-      let min = fromChunk;
-      let max = fromChunk;
-
-      for (const chunk of results) {
-        if (chunk) {
-          newMap.set(chunk.index, chunk.blocks);
-          if (chunk.index < min) min = chunk.index;
-          if (chunk.index > max) max = chunk.index;
-        }
-      }
-
-      setChunkMap(newMap);
-      setMinChunkIdx(min);
-      setMaxChunkIdx(max);
-      setIsLoadingChunk(false);
+    const promises: Promise<Chunk | undefined>[] = [];
+    for (let c = fromChunk; c <= maxToLoad; c++) {
+      promises.push(getChunk(book.id, c));
     }
 
-    loadInitial();
+    const results = await Promise.all(promises);
 
-    return () => {
-      isMounted = false;
-    };
-  }, [book.id, book.chunkCount, targetBlockId]);
+    let min = Infinity;
+    let max = -1;
+
+    for (const chunk of results) {
+      if (chunk) {
+        newMap.set(chunk.index, chunk.blocks);
+        if (chunk.index < min) min = chunk.index;
+        if (chunk.index > max) max = chunk.index;
+      }
+    }
+
+    if (newMap.size === 0 && book.chunkCount > 0) {
+      setChunkError('Unable to load content chunks. Please retry.');
+      setMinChunkIdx(fromChunk);
+      setMaxChunkIdx(fromChunk);
+    } else {
+      setChunkMap(newMap);
+      setMinChunkIdx(min === Infinity ? fromChunk : min);
+      setMaxChunkIdx(max === -1 ? fromChunk : max);
+    }
+
+    isLoadingRef.current = false;
+    setIsLoadingChunk(false);
+  }, [book.id, book.chunkCount]);
+
+  useEffect(() => {
+    const bookKey = `${book.id}:${book.chunkCount}`;
+    if (loadedBookKeyRef.current === bookKey) return;
+    loadedBookKeyRef.current = bookKey;
+    loadInitialChunks(targetBlockId);
+  }, [book.id, book.chunkCount, targetBlockId, loadInitialChunks]);
 
   // 2. Restore reading position once target block is in DOM
   useEffect(() => {
@@ -168,18 +179,48 @@ export function ReaderContent({
   useEffect(() => {
     if (jumpToBlockId === null || jumpToBlockId === undefined) return;
 
+    const maxChunk = Math.max(0, book.chunkCount - 1);
     const targetChunk = Math.min(
-      book.chunkCount - 1,
+      maxChunk,
       Math.max(0, Math.floor(jumpToBlockId / CHUNK_SIZE))
     );
 
     async function ensureChunkAndJump() {
       if (!chunkMap.has(targetChunk)) {
-        const chunk = await getChunk(book.id, targetChunk);
-        if (chunk) {
-          setChunkMap((prev) => new Map(prev).set(chunk.index, chunk.blocks));
-          if (targetChunk < minChunkIdx) setMinChunkIdx(targetChunk);
-          if (targetChunk > maxChunkIdx) setMaxChunkIdx(targetChunk);
+        const from = Math.max(0, targetChunk - 1);
+        const to = Math.min(maxChunk, targetChunk + 1);
+        const promises: Promise<Chunk | undefined>[] = [];
+        for (let c = from; c <= to; c++) {
+          promises.push(getChunk(book.id, c));
+        }
+        const results = await Promise.all(promises);
+        const isContiguous =
+          chunkMap.size > 0 &&
+          targetChunk >= minChunkIdx - 1 &&
+          targetChunk <= maxChunkIdx + 1;
+
+        setChunkMap((prev) => {
+          const next = isContiguous ? new Map(prev) : new Map<number, Block[]>();
+          for (const chunk of results) {
+            if (chunk) {
+              next.set(chunk.index, chunk.blocks);
+            }
+          }
+          return next;
+        });
+
+        const loaded = results.filter((c): c is Chunk => Boolean(c));
+        if (loaded.length > 0) {
+          const loadedMin = Math.min(...loaded.map((c) => c.index));
+          const loadedMax = Math.max(...loaded.map((c) => c.index));
+          if (isContiguous) {
+            if (loadedMin < minChunkIdx) setMinChunkIdx(loadedMin);
+            if (loadedMax > maxChunkIdx) setMaxChunkIdx(loadedMax);
+          } else {
+            setMinChunkIdx(loadedMin);
+            setMaxChunkIdx(loadedMax);
+          }
+          setChunkError(null);
         }
       }
 
@@ -199,47 +240,63 @@ export function ReaderContent({
 
   // 4. Load Next Chunk (infinite scroll down)
   const loadNextChunk = useCallback(async () => {
-    if (isLoadingChunk || maxChunkIdx >= book.chunkCount - 1) return;
+    if (isLoadingRef.current || maxChunkIdx >= book.chunkCount - 1) return;
+    isLoadingRef.current = true;
     setIsLoadingChunk(true);
+    setChunkError(null);
     const nextIdx = maxChunkIdx + 1;
-    const chunk = await getChunk(book.id, nextIdx);
-    if (chunk) {
-      setChunkMap((prev) => new Map(prev).set(chunk.index, chunk.blocks));
-      setMaxChunkIdx(nextIdx);
+    try {
+      const chunk = await getChunk(book.id, nextIdx);
+      if (chunk) {
+        setChunkMap((prev) => new Map(prev).set(chunk.index, chunk.blocks));
+        setMaxChunkIdx(nextIdx);
+      } else {
+        setChunkError(`Failed to load section ${nextIdx + 1}.`);
+      }
+    } finally {
+      isLoadingRef.current = false;
+      setIsLoadingChunk(false);
     }
-    setIsLoadingChunk(false);
-  }, [book.id, book.chunkCount, maxChunkIdx, isLoadingChunk]);
+  }, [book.id, book.chunkCount, maxChunkIdx]);
 
   // 5. Load Previous Chunk (scroll up)
   const loadPrevChunk = useCallback(async () => {
-    if (isLoadingChunk || minChunkIdx <= 0) return;
+    if (isLoadingRef.current || minChunkIdx <= 0) return;
+    isLoadingRef.current = true;
     setIsLoadingChunk(true);
+    setChunkError(null);
     const prevIdx = minChunkIdx - 1;
-    const chunk = await getChunk(book.id, prevIdx);
-    if (chunk) {
-      const prevScrollHeight = document.documentElement.scrollHeight;
-      const prevScrollTop = window.scrollY;
+    try {
+      const chunk = await getChunk(book.id, prevIdx);
+      if (chunk) {
+        const prevScrollHeight = document.documentElement.scrollHeight;
+        const prevScrollTop = window.scrollY;
 
-      setChunkMap((prev) => new Map(prev).set(chunk.index, chunk.blocks));
-      setMinChunkIdx(prevIdx);
+        setChunkMap((prev) => new Map(prev).set(chunk.index, chunk.blocks));
+        setMinChunkIdx(prevIdx);
 
-      requestAnimationFrame(() => {
-        const newScrollHeight = document.documentElement.scrollHeight;
-        const delta = newScrollHeight - prevScrollHeight;
-        window.scrollTo({ top: prevScrollTop + delta, behavior: 'instant' });
-      });
+        requestAnimationFrame(() => {
+          const newScrollHeight = document.documentElement.scrollHeight;
+          const delta = newScrollHeight - prevScrollHeight;
+          window.scrollTo({ top: prevScrollTop + delta, behavior: 'instant' });
+        });
+      } else {
+        setChunkError(`Failed to load section ${prevIdx + 1}.`);
+      }
+    } finally {
+      isLoadingRef.current = false;
+      setIsLoadingChunk(false);
     }
-    setIsLoadingChunk(false);
-  }, [book.id, minChunkIdx, isLoadingChunk]);
+  }, [book.id, minChunkIdx]);
 
   // 6. Setup IntersectionObservers for top/bottom sentinels
   useEffect(() => {
     const bottomSentinel = bottomSentinelRef.current;
-    if (!bottomSentinel) return;
+    if (!bottomSentinel || chunkError) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !isLoadingChunk) {
+        if (entries[0].isIntersecting && !isLoadingRef.current) {
           loadNextChunk();
         }
       },
@@ -248,15 +305,15 @@ export function ReaderContent({
 
     observer.observe(bottomSentinel);
     return () => observer.disconnect();
-  }, [loadNextChunk, isLoadingChunk]);
+  }, [loadNextChunk, isLoadingChunk, chunkError]);
 
   useEffect(() => {
     const topSentinel = topSentinelRef.current;
-    if (!topSentinel || minChunkIdx <= 0) return;
+    if (!topSentinel || minChunkIdx <= 0 || chunkError) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !isLoadingChunk) {
+        if (entries[0].isIntersecting && !isLoadingRef.current) {
           loadPrevChunk();
         }
       },
@@ -265,7 +322,7 @@ export function ReaderContent({
 
     observer.observe(topSentinel);
     return () => observer.disconnect();
-  }, [loadPrevChunk, isLoadingChunk, minChunkIdx]);
+  }, [loadPrevChunk, isLoadingChunk, minChunkIdx, chunkError]);
 
   // 7. Track position on scroll (only active after position restoration completes)
   useEffect(() => {
@@ -460,6 +517,26 @@ export function ReaderContent({
           <div className="text-xs opacity-50 flex items-center gap-2 font-mono">
             <span className="inline-block w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
             <span>Loading next chunk...</span>
+          </div>
+        )}
+        {!isLoadingChunk && chunkError && (
+          <div className="text-xs flex items-center gap-3 py-4">
+            <span className="opacity-70">{chunkError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (allBlocks.length === 0) {
+                  loadInitialChunks(targetBlockId);
+                } else {
+                  setChunkError(null);
+                  loadNextChunk();
+                }
+              }}
+              className="px-3 py-1.5 rounded-lg font-medium text-white shadow-sm hover:opacity-90 transition"
+              style={{ backgroundColor: 'var(--sb-accent, #2563eb)' }}
+            >
+              Retry
+            </button>
           </div>
         )}
         {maxChunkIdx >= book.chunkCount - 1 && allBlocks.length > 0 && (

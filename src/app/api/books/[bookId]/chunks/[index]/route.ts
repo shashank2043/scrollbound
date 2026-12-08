@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { isNextControlFlowError } from '@/lib/nextError';
 
 interface RouteContext {
   params: Promise<{ bookId: string; index: string }>;
@@ -11,6 +12,10 @@ export async function GET(request: Request, context: RouteContext) {
     const user = await getCurrentUser(request);
     const { bookId, index: indexStr } = await context.params;
     const index = parseInt(indexStr, 10);
+
+    if (!Number.isFinite(index) || index < 0) {
+      return NextResponse.json({ error: 'Invalid chunk index' }, { status: 400 });
+    }
 
     const book = await prisma.book.findFirst({
       where: {
@@ -68,11 +73,20 @@ export async function GET(request: Request, context: RouteContext) {
         orderBy: { index: 'asc' },
       });
 
-      const gatheredBlocks: any[] = [];
+      const masterChunkMap = new Map<number, unknown[]>();
       for (const mc of masterChunks) {
         if (Array.isArray(mc.blocks)) {
-          gatheredBlocks.push(...mc.blocks);
+          masterChunkMap.set(mc.index, mc.blocks);
         }
+      }
+
+      const gatheredBlocks: unknown[] = [];
+      for (const neededIdx of neededIndices) {
+        const blocks = masterChunkMap.get(neededIdx);
+        if (!blocks) {
+          return NextResponse.json({ chunk: null }, { status: 404 });
+        }
+        gatheredBlocks.push(...blocks);
       }
 
       const firstMasterBlockAbs = masterStartIdx * CHUNK_SIZE;
@@ -80,9 +94,13 @@ export async function GET(request: Request, context: RouteContext) {
       const sliceTo = sliceFrom + (absEnd - absStart);
       const rawSliced = gatheredBlocks.slice(sliceFrom, sliceTo);
 
+      if (rawSliced.length === 0) {
+        return NextResponse.json({ chunk: null }, { status: 404 });
+      }
+
       // Re-normalize IDs starting from 0 (or relative to chapter block)
-      const normalizedBlocks = rawSliced.map((b: any, i: number) => ({
-        ...b,
+      const normalizedBlocks = rawSliced.map((b, i: number) => ({
+        ...(b as Record<string, unknown>),
         id: relStart + i,
       }));
 
@@ -117,6 +135,9 @@ export async function GET(request: Request, context: RouteContext) {
       },
     });
   } catch (err: unknown) {
+    if (isNextControlFlowError(err)) {
+      throw err;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: msg }, { status: 500 });
   }

@@ -84,7 +84,7 @@ export function uploadChunksInBackground(
   logStep(`Background upload of ${chunks.length} chunk(s) for ${bookId}`, 'start');
 
   setTimeout(async () => {
-    const BATCH_SIZE = 8;
+    const BATCH_SIZE = 4;
     const backoffMs = [1000, 2500, 5000];
     let allSucceeded = true;
 
@@ -93,11 +93,11 @@ export function uploadChunksInBackground(
       let success = false;
       for (let attempt = 0; attempt < 3 && !success; attempt++) {
         try {
+          // Do not use keepalive: true here because browsers enforce a 64KB body limit on keepalive requests
           const res = await fetch(`/api/books/${bookId}/chunks`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ chunks: batch }),
-            keepalive: true,
           });
           if (res.ok) {
             success = true;
@@ -110,6 +110,7 @@ export function uploadChunksInBackground(
       }
       if (!success) {
         allSucceeded = false;
+        console.warn(`[Scrollbound] Failed to upload chunk batch starting at index ${batch[0]?.index} for book ${bookId}`);
       }
     }
     const elapsed = Math.round(performance.now() - t0);
@@ -901,40 +902,70 @@ export async function deleteBook(id: string): Promise<void> {
  */
 export async function getChunk(bookId: string, index: number): Promise<Chunk | undefined> {
   const cacheKey = `${bookId}:${index}`;
+  const storageKey = `scrollbound_chunk_${bookId}_${index}`;
 
   // 1. In-memory cache hit (0ms)
-  if (chunkMemoryCache.has(cacheKey)) {
-    return chunkMemoryCache.get(cacheKey);
+  const memCached = chunkMemoryCache.get(cacheKey);
+  if (memCached && Array.isArray(memCached.blocks) && memCached.blocks.length > 0) {
+    return memCached;
   }
 
   // 2. SessionStorage cache hit (0ms)
   if (typeof window !== 'undefined') {
     try {
-      const raw = sessionStorage.getItem(`scrollbound_chunk_${cacheKey}`);
+      const raw = sessionStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        chunkMemoryCache.set(cacheKey, parsed);
-        return parsed;
+        if (parsed && Array.isArray(parsed.blocks) && parsed.blocks.length > 0) {
+          chunkMemoryCache.set(cacheKey, parsed);
+          return parsed;
+        }
       }
     } catch {}
   }
 
-  // 3. Fetch from API
-  try {
-    const res = await fetch(`/api/books/${bookId}/chunks/${index}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.chunk) {
-        chunkMemoryCache.set(cacheKey, data.chunk);
-        if (typeof window !== 'undefined') {
-          try {
-            sessionStorage.setItem(`scrollbound_chunk_${cacheKey}`, JSON.stringify(data.chunk));
-          } catch {}
+  // 3. Fetch from API with transient retry
+  const retryDelays = [350, 900];
+  let lastStatus: number | undefined;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    try {
+      const res = await fetch(`/api/books/${bookId}/chunks/${index}`);
+      lastStatus = res.status;
+      if (res.ok) {
+        const data = await res.json();
+        if (data.chunk && Array.isArray(data.chunk.blocks) && data.chunk.blocks.length > 0) {
+          chunkMemoryCache.set(cacheKey, data.chunk);
+          if (typeof window !== 'undefined') {
+            try {
+              sessionStorage.setItem(storageKey, JSON.stringify(data.chunk));
+            } catch {}
+          }
+          return data.chunk;
         }
-        return data.chunk;
+        // Empty chunk payload — do not cache
+        break;
       }
+
+      // Do not retry auth/permission/bad-request errors
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        break;
+      }
+    } catch (err) {
+      lastError = err;
     }
-  } catch {}
+
+    if (attempt < retryDelays.length) {
+      await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+    }
+  }
+
+  console.warn(
+    `[Scrollbound] Failed to load chunk ${index} for book ${bookId}` +
+      (lastStatus !== undefined ? ` (HTTP ${lastStatus})` : ''),
+    lastError ?? ''
+  );
 
   return undefined;
 }
