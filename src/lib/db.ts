@@ -1312,8 +1312,24 @@ export async function importAllData(data: ExportData): Promise<void> {
     throw new Error('Invalid Scrollbound backup file format.');
   }
 
-  for (const b of data.books) {
+  const bookIds = new Set(data.books.map((b) => b.id));
+
+  // Import parent books (!parentId) before child chapters to satisfy books_parentId_fkey
+  const orderedBooks = [...data.books].sort((a, b) => {
+    const aIsChild = a.parentId ? 1 : 0;
+    const bIsChild = b.parentId ? 1 : 0;
+    if (aIsChild !== bIsChild) return aIsChild - bIsChild;
+    return (a.chapterIndex ?? 0) - (b.chapterIndex ?? 0);
+  });
+
+  for (const b of orderedBooks) {
     const bookChunks = data.chunks?.filter((c) => c.bookId === b.id) || [];
-    await saveBook(b, bookChunks);
+    const normalizedBook: Book = {
+      ...b,
+      parentId: b.parentId && bookIds.has(b.parentId) ? b.parentId : null,
+      // Do not pass stale contentSourceId from another DB; let server resolve via contentHash if present
+      contentSourceId: null,
+    };
+    await saveBook(normalizedBook, bookChunks);
   }
 }
