@@ -124,6 +124,17 @@ export async function POST(request: Request) {
 
         if (existingSource) {
           resolvedSourceId = existingSource.id;
+          if (chunks.length > 0) {
+            await tx.contentChunk.createMany({
+              data: chunks.map((c: { id: string; index: number; blocks: unknown }) => ({
+                id: `${existingSource.id}:${c.index}`,
+                contentSourceId: existingSource.id,
+                index: c.index,
+                blocks: c.blocks as Prisma.InputJsonValue,
+              })),
+              skipDuplicates: true,
+            });
+          }
         } else if (chunks.length > 0) {
           // First time this novel has ever been uploaded: create Master ContentSource & ContentChunks
           const newSource = await tx.contentSource.create({

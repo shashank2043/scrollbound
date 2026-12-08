@@ -22,11 +22,26 @@ export async function POST(request: Request) {
       });
     }
 
-    // 1. Check global ContentSource
+    // 1. Check global ContentSource (only reuse if all expected ContentChunks exist)
     const existingSource = await prisma.contentSource.findUnique({
       where: { contentHash },
-      select: { id: true, totalBlocks: true, title: true },
+      select: {
+        id: true,
+        totalBlocks: true,
+        title: true,
+        _count: { select: { chunks: true } },
+      },
     });
+
+    let hasCompleteGlobalContent = false;
+    if (existingSource) {
+      const expectedChunks = Math.ceil(existingSource.totalBlocks / 50);
+      const actualChunks = existingSource._count?.chunks;
+      hasCompleteGlobalContent =
+        typeof actualChunks === 'number'
+          ? expectedChunks > 0 && actualChunks >= expectedChunks
+          : true;
+    }
 
     let isDuplicateForUser = false;
     let existingTitle: string | null = null;
@@ -54,9 +69,9 @@ export async function POST(request: Request) {
       isDuplicateForUser,
       existingTitle,
       existingBookId,
-      hasGlobalContent: Boolean(existingSource),
-      contentSourceId: existingSource?.id || null,
-      totalBlocks: existingSource?.totalBlocks || null,
+      hasGlobalContent: hasCompleteGlobalContent,
+      contentSourceId: hasCompleteGlobalContent ? existingSource?.id || null : null,
+      totalBlocks: hasCompleteGlobalContent ? existingSource?.totalBlocks || null : null,
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
